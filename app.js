@@ -19,6 +19,12 @@
     { id: 'kids', name: '親子兒歌精選',   type: 'playlist',     value: 'PLGCqH7DrUAe9EiXTdHIUymkqTEVqGMHuE' }
   ];
 
+  const DEFAULT_LAYOUT = {
+    colLeftPct: 34,
+    leftTopPct: 39,
+    rightTopPct: 70
+  };
+
   const DEFAULT_CONFIG = {
     gasUrl: '',
     gasToken: '',
@@ -31,6 +37,7 @@
     nightEnabled: true,
     nightStart: '23:00',
     nightEnd: '06:30',
+    layout: { ...DEFAULT_LAYOUT },
     ytChannels: DEFAULT_CHANNELS
   };
 
@@ -88,6 +95,21 @@
   // ==================== DOM HELPERS ====================
   const $ = (id) => document.getElementById(id);
 
+  function clampNumber(val, min, max, fallback) {
+    const n = Number(val);
+    if (!Number.isFinite(n)) return fallback;
+    return Math.min(max, Math.max(min, Math.round(n * 10) / 10));
+  }
+
+  function normalizeLayout(raw) {
+    const src = raw && typeof raw === 'object' ? raw : {};
+    return {
+      colLeftPct: clampNumber(src.colLeftPct, 26, 52, DEFAULT_LAYOUT.colLeftPct),
+      leftTopPct: clampNumber(src.leftTopPct, 28, 56, DEFAULT_LAYOUT.leftTopPct),
+      rightTopPct: clampNumber(src.rightTopPct, 42, 82, DEFAULT_LAYOUT.rightTopPct)
+    };
+  }
+
   function loadConfig() {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
@@ -100,6 +122,7 @@
         ...structuredCloneSafe(DEFAULT_CONFIG),
         ...parsed,
         photoAlbumsText: migratedAlbums,
+        layout: normalizeLayout(parsed.layout),
         loc1Fallback: { ...DEFAULT_CONFIG.loc1Fallback, ...(parsed.loc1Fallback || {}) },
         loc2: { ...DEFAULT_CONFIG.loc2, ...(parsed.loc2 || {}) },
         ytChannels: Array.isArray(parsed.ytChannels) && parsed.ytChannels.length
@@ -520,12 +543,40 @@
       const data = await res.json();
       if (data.error) throw new Error(data.error);
 
+      // 偵測到舊版 GAS（未實作 action=ytsearch 時會回傳 action=all 的日曆/新聞資料）
+      if (data.ok && !Array.isArray(data.items) && (Array.isArray(data.calendar) || data.news)) {
+        statusEl.textContent = `需要更新 GAS 後端版本`;
+        resultsEl.innerHTML = `
+          <div class="yt-search-empty">
+            <div>你的 GAS 還是舊版本（尚未包含 YouTube 搜尋功能）。</div>
+            <div class="muted">請貼上最新 <code>gas/Code.gs</code> 後，於 Apps Script 點「<strong>部署 → 管理部署作業 → 編輯 → 版本選擇『新版本』→ 部署</strong>」即可生效。</div>
+            <div class="yt-search-empty-actions">
+              <button id="btnYtSearchGoGas" class="chip-btn" type="button">⚙️ 檢查 GAS 設定</button>
+              <a class="chip-btn accent" href="${ytExternalUrl}" target="_blank" rel="noopener noreferrer">在 YouTube 開啟搜尋 ↗</a>
+            </div>
+          </div>
+        `;
+        const goGasBtn = $('btnYtSearchGoGas');
+        if (goGasBtn) {
+          goGasBtn.addEventListener('click', () => {
+            closeYtSearchOverlay();
+            openSettingsModal('gas');
+          });
+        }
+        return;
+      }
+
       const items = Array.isArray(data.items) ? data.items : [];
       if (!items.length) {
         statusEl.textContent = `搜尋「${q}」· 無結果`;
+        const debugHtml = data.debug
+          ? `<div class="muted">診斷資訊：${escapeHtml(data.debug)}</div>`
+          : '';
         resultsEl.innerHTML = `
           <div class="yt-search-empty">
             <div>找不到符合「${escapeHtml(q)}」的影片，可換個關鍵字或直接開啟 YouTube 搜尋。</div>
+            ${debugHtml}
+            <div class="muted">若所有關鍵字皆無結果，可至 Apps Script 左側「服務 +」啟用「YouTube Data API v3」並重新部署新版本。</div>
             <div class="yt-search-empty-actions">
               <a class="chip-btn accent" href="${ytExternalUrl}" target="_blank" rel="noopener noreferrer">在 YouTube 開啟搜尋 ↗</a>
             </div>
@@ -593,15 +644,29 @@
         });
       });
     } catch (err) {
-      statusEl.textContent = `搜尋失敗`;
+      const rawMsg = err && err.message ? String(err.message) : '網路錯誤';
+      const isNetworkOrCors = /load failed|failed to fetch|networkerror/i.test(rawMsg);
+      statusEl.textContent = isNetworkOrCors ? `無法連線至 GAS` : `搜尋失敗`;
+      const detailHtml = isNetworkOrCors
+        ? `<div>無法連線至 GAS 搜尋服務（Safari：${escapeHtml(rawMsg)}）。</div>
+           <div class="muted">請確認：① GAS 網址結尾為 <code>/exec</code> ②「誰可以存取」已設為「所有人」③ 可先點「⚙️ 檢查 GAS 設定」按「測試連線」。</div>`
+        : `<div>搜尋暫時無法使用：${escapeHtml(rawMsg)}</div>`;
       resultsEl.innerHTML = `
         <div class="yt-search-empty">
-          <div>搜尋暫時無法使用：${escapeHtml(err && err.message ? err.message : '網路錯誤')}</div>
+          ${detailHtml}
           <div class="yt-search-empty-actions">
+            <button id="btnYtSearchGoGas" class="chip-btn" type="button">⚙️ 檢查 GAS 設定</button>
             <a class="chip-btn accent" href="${ytExternalUrl}" target="_blank" rel="noopener noreferrer">在 YouTube 開啟搜尋 ↗</a>
           </div>
         </div>
       `;
+      const goGasBtn = $('btnYtSearchGoGas');
+      if (goGasBtn) {
+        goGasBtn.addEventListener('click', () => {
+          closeYtSearchOverlay();
+          openSettingsModal('gas');
+        });
+      }
     }
   }
 
@@ -1413,12 +1478,16 @@
       const res = await fetch(`${url}?${params.toString()}`);
       const json = await res.json();
       if (json.ok) {
-        out.textContent = `✅ 連線成功（日曆：${json.calendarName || '家庭'}，Google 相簿：${json.albumCount ?? 0} 本共 ${json.photoCount ?? 0} 張）`;
+        if (json.supportsYtSearch) {
+          out.textContent = `✅ 連線成功（GAS v${json.gasVersion || '2.4'} · 支援 YT 搜尋 · 日曆：${json.calendarName || '家庭'} · Google 相簿：${json.albumCount ?? 0} 本共 ${json.photoCount ?? 0} 張）`;
+        } else {
+          out.textContent = `⚠️ 連線成功，但為舊版 GAS（尚未支援 YT 搜尋；日曆：${json.calendarName || '家庭'}），請貼上最新 Code.gs 並部署「新版本」`;
+        }
       } else {
         out.textContent = `❌ 驗證失敗：${json.error || 'Token 不符'}`;
       }
     } catch (e) {
-      out.textContent = `❌ 無法連線（請確認已部署為「所有人」存取）`;
+      out.textContent = `❌ 無法連線（請確認已部署為「所有人」存取且網址結尾為 /exec）`;
     }
   }
 
@@ -1448,6 +1517,155 @@
     rebuildPhotoQueue();
     checkNightStandbySchedule();
     refreshAllData();
+  }
+
+  // ==================== DYNAMIC RESIZABLE LAYOUT ====================
+  let resizeToastTimer = null;
+
+  function showResizeToast(text, autoHideMs = 0) {
+    const toast = $('resizeToast');
+    if (!toast) return;
+    toast.textContent = text;
+    toast.classList.remove('hidden');
+    clearTimeout(resizeToastTimer);
+    if (autoHideMs > 0) {
+      resizeToastTimer = setTimeout(() => {
+        toast.classList.add('hidden');
+      }, autoHideMs);
+    }
+  }
+
+  function applyLayout() {
+    config.layout = normalizeLayout(config.layout);
+    const rootStyle = document.documentElement.style;
+    rootStyle.setProperty('--col-left-pct', String(config.layout.colLeftPct));
+    rootStyle.setProperty('--left-top-pct', String(config.layout.leftTopPct));
+    rootStyle.setProperty('--right-top-pct', String(config.layout.rightTopPct));
+
+    const colInfo = $('colInfo');
+    const colMedia = $('colMedia');
+    if (colInfo) {
+      colInfo.classList.toggle('is-compact', colInfo.getBoundingClientRect().width < 325);
+    }
+    if (colMedia) {
+      colMedia.classList.toggle('is-compact', colMedia.getBoundingClientRect().width < 540);
+    }
+  }
+
+  function bindSplitter(id, configKey, axis, containerEl, labelFn) {
+    const handle = $(id);
+    if (!handle || !containerEl) return;
+
+    let dragging = false;
+    let activePointerId = null;
+    let lastTapTime = 0;
+
+    const resetAxis = () => {
+      config.layout[configKey] = DEFAULT_LAYOUT[configKey];
+      applyLayout();
+      saveConfig();
+      showResizeToast('已恢復預設比例', 1100);
+    };
+
+    const getPctFromEvent = (e) => {
+      const rect = containerEl.getBoundingClientRect();
+      const splitterSize = 12;
+      if (axis === 'v') {
+        const usable = Math.max(100, rect.width - splitterSize);
+        return ((e.clientX - rect.left - splitterSize / 2) / usable) * 100;
+      }
+      const usable = Math.max(100, rect.height - splitterSize);
+      return ((e.clientY - rect.top - splitterSize / 2) / usable) * 100;
+    };
+
+    handle.addEventListener('dblclick', (e) => {
+      e.preventDefault();
+      resetAxis();
+    });
+
+    handle.addEventListener('pointerdown', (e) => {
+      if (e.button !== undefined && e.button !== 0 && e.pointerType === 'mouse') return;
+
+      // 觸控雙擊恢復預設比例（320ms 內）
+      if (e.pointerType === 'touch') {
+        const now = Date.now();
+        if (now - lastTapTime < 320) {
+          lastTapTime = 0;
+          e.preventDefault();
+          resetAxis();
+          return;
+        }
+        lastTapTime = now;
+      }
+
+      e.preventDefault();
+      dragging = true;
+      activePointerId = e.pointerId;
+      handle.classList.add('dragging');
+      document.body.classList.add('is-resizing', axis === 'v' ? 'is-resizing-v' : 'is-resizing-h');
+      try {
+        handle.setPointerCapture(e.pointerId);
+      } catch {}
+      showResizeToast(labelFn(config.layout[configKey]));
+    });
+
+    handle.addEventListener('pointermove', (e) => {
+      if (!dragging || e.pointerId !== activePointerId) return;
+      e.preventDefault();
+      const rawPct = getPctFromEvent(e);
+      config.layout[configKey] = rawPct;
+      applyLayout();
+      showResizeToast(labelFn(config.layout[configKey]));
+    });
+
+    const finishDrag = (e) => {
+      if (!dragging || (activePointerId !== null && e.pointerId !== activePointerId)) return;
+      dragging = false;
+      activePointerId = null;
+      handle.classList.remove('dragging');
+      document.body.classList.remove('is-resizing', 'is-resizing-v', 'is-resizing-h');
+      try {
+        handle.releasePointerCapture(e.pointerId);
+      } catch {}
+      saveConfig();
+      showResizeToast(labelFn(config.layout[configKey]), 550);
+    };
+
+    handle.addEventListener('pointerup', finishDrag);
+    handle.addEventListener('pointercancel', finishDrag);
+  }
+
+  function initResizers() {
+    bindSplitter(
+      'splitCols',
+      'colLeftPct',
+      'v',
+      $('app'),
+      (pct) => {
+        const l = Math.round(pct);
+        return `左欄 ${l}% ｜ 右欄 ${100 - l}%`;
+      }
+    );
+    bindSplitter(
+      'splitLeftRows',
+      'leftTopPct',
+      'h',
+      $('colInfo'),
+      (pct) => {
+        const t = Math.round(pct);
+        return `時鐘天氣 ${t}% ｜ 日曆 ${100 - t}%`;
+      }
+    );
+    bindSplitter(
+      'splitRightRows',
+      'rightTopPct',
+      'h',
+      $('colMedia'),
+      (pct) => {
+        const t = Math.round(pct);
+        return `影音相簿 ${t}% ｜ 新聞 ${100 - t}%`;
+      }
+    );
   }
 
   // ==================== WAKE LOCK (PREVENT SLEEP IF SUPPORTED) ====================
@@ -1666,6 +1884,12 @@
     $('btnCloseSettings').addEventListener('click', closeSettingsModal);
     $('btnCancelSettings').addEventListener('click', closeSettingsModal);
     $('btnSaveSettings').addEventListener('click', saveSettingsAndApply);
+    $('btnResetLayout').addEventListener('click', () => {
+      config.layout = { ...DEFAULT_LAYOUT };
+      applyLayout();
+      saveConfig();
+      showResizeToast('已恢復預設比例', 1200);
+    });
     $('btnTestGas').addEventListener('click', testGasConnection);
     $('btnSearchCity').addEventListener('click', searchCityForLoc2);
     $('inputSearchCity').addEventListener('keydown', (e) => {
@@ -1678,6 +1902,9 @@
     document.querySelectorAll('.s-tab').forEach((btn) => {
       btn.addEventListener('click', () => switchSettingsTab(btn.dataset.stab));
     });
+
+    // Keep compact adaptation accurate on viewport resize
+    window.addEventListener('resize', applyLayout);
 
     // Re-request wake lock when returning to tab
     document.addEventListener('visibilitychange', () => {
@@ -1693,6 +1920,8 @@
     $('btnPhotoShuffle').classList.toggle('active', config.photoOrder === 'shuffle');
     $('btnPhotoShuffle').textContent = config.photoOrder === 'shuffle' ? '🔀 隨機' : '➡️ 依序';
 
+    applyLayout();
+    initResizers();
     bindEvents();
     renderChannelBar();
     renderCalendar();

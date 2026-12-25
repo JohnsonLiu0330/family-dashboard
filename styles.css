@@ -32,6 +32,12 @@
   --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text",
                "PingFang TC", "Heiti TC", "Microsoft JhengHei", sans-serif;
   --font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, monospace;
+
+  /* 動態區塊比例（可拖曳調整並儲存於 localStorage） */
+  --col-left-pct: 34;
+  --left-top-pct: 39;
+  --right-top-pct: 70;
+  --splitter-size: 12px;
 }
 
 *, *::before, *::after {
@@ -58,7 +64,7 @@ html, body {
   display: none !important;
 }
 
-/* ==================== MAIN 2-COLUMN DASHBOARD (63% / 37%) ==================== */
+/* ==================== MAIN 2-COLUMN RESIZABLE DASHBOARD ==================== */
 .dashboard {
   width: 100%;
   height: 100%;
@@ -66,19 +72,147 @@ html, body {
   padding: max(8px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right))
            max(8px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
   display: grid;
-  grid-template-columns: 63fr 37fr;
-  gap: 10px;
+  grid-template-columns:
+    calc((100% - var(--splitter-size)) * var(--col-left-pct) / 100)
+    var(--splitter-size)
+    minmax(0, 1fr);
+  gap: 0;
   overflow: hidden;
 }
 
-.col-left,
-.col-right {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
+.col-pane {
+  display: grid;
   min-width: 0;
   min-height: 0;
   height: 100%;
+  overflow: hidden;
+}
+
+.col-info {
+  grid-template-rows:
+    calc((100% - var(--splitter-size)) * var(--left-top-pct) / 100)
+    var(--splitter-size)
+    minmax(0, 1fr);
+}
+
+.col-media {
+  grid-template-rows:
+    calc((100% - var(--splitter-size)) * var(--right-top-pct) / 100)
+    var(--splitter-size)
+    minmax(0, 1fr);
+}
+
+/* ==================== TOUCH-FRIENDLY DRAG SPLITTERS ==================== */
+.splitter {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  z-index: 12;
+  outline: none;
+}
+
+.splitter::before {
+  content: "";
+  position: absolute;
+  z-index: 1;
+}
+
+.splitter-v {
+  cursor: col-resize;
+}
+
+.splitter-v::before {
+  top: 0;
+  bottom: 0;
+  left: -7px;
+  right: -7px;
+}
+
+.splitter-h {
+  cursor: row-resize;
+}
+
+.splitter-h::before {
+  left: 0;
+  right: 0;
+  top: -7px;
+  bottom: -7px;
+}
+
+.splitter-grip {
+  border-radius: var(--radius-pill);
+  background: rgba(148, 163, 184, 0.28);
+  transition: background 0.16s ease, transform 0.16s ease, box-shadow 0.16s ease;
+  pointer-events: none;
+}
+
+.splitter-v .splitter-grip {
+  width: 4px;
+  height: 46px;
+}
+
+.splitter-h .splitter-grip {
+  width: 46px;
+  height: 4px;
+}
+
+.splitter:hover .splitter-grip,
+.splitter:focus-visible .splitter-grip,
+.splitter.dragging .splitter-grip {
+  background: var(--accent-amber);
+  box-shadow: 0 0 10px rgba(245, 176, 65, 0.55);
+}
+
+.splitter-v:hover .splitter-grip,
+.splitter-v.dragging .splitter-grip {
+  transform: scaleY(1.25);
+}
+
+.splitter-h:hover .splitter-grip,
+.splitter-h.dragging .splitter-grip {
+  transform: scaleX(1.25);
+}
+
+body.is-resizing {
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+body.is-resizing iframe {
+  pointer-events: none !important;
+}
+
+body.is-resizing-v {
+  cursor: col-resize !important;
+}
+
+body.is-resizing-h {
+  cursor: row-resize !important;
+}
+
+.resize-toast {
+  position: fixed;
+  top: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 95;
+  padding: 6px 14px;
+  border-radius: var(--radius-pill);
+  border: 1px solid rgba(245, 176, 65, 0.5);
+  background: rgba(11, 15, 20, 0.88);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  color: var(--accent-amber);
+  font-size: 12.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.48);
+  pointer-events: none;
+  white-space: nowrap;
 }
 
 /* ==================== SHARED CARD SURFACE ==================== */
@@ -188,9 +322,10 @@ html, body {
   background: rgba(255, 255, 255, 0.05);
 }
 
-/* ==================== LEFT TOP: HERO MEDIA (YOUTUBE / PHOTOS) ==================== */
+/* ==================== RIGHT TOP: HERO MEDIA (YOUTUBE / PHOTOS) ==================== */
 .media-card {
-  flex: 2.08 1 0;
+  height: 100%;
+  min-height: 0;
   padding: 8px 10px 8px;
 }
 
@@ -759,9 +894,10 @@ html, body {
   gap: 5px;
 }
 
-/* ==================== LEFT BOTTOM: LIVE NEWS ==================== */
+/* ==================== RIGHT BOTTOM: LIVE NEWS ==================== */
 .news-card {
-  flex: 1 1 0;
+  height: 100%;
+  min-height: 0;
   padding: 9px 12px 8px;
 }
 
@@ -900,10 +1036,17 @@ html, body {
   color: var(--text-muted);
 }
 
-/* ==================== RIGHT TOP: CLOCK + WEATHER ==================== */
+/* ==================== LEFT TOP: CLOCK + WEATHER ==================== */
 .clock-weather-card {
-  flex: 0 0 auto;
+  height: 100%;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: none;
   padding: 9px 12px 10px;
+}
+
+.clock-weather-card::-webkit-scrollbar {
+  display: none;
 }
 
 .clock-top-bar {
@@ -984,13 +1127,13 @@ html, body {
 }
 
 .clock-hm {
-  font-size: 54px;
+  font-size: 50px;
   font-weight: 700;
   color: #f1f5f9;
 }
 
 .clock-sec {
-  font-size: 26px;
+  font-size: 24px;
   font-weight: 600;
   color: var(--accent-amber);
   margin-left: 3px;
@@ -1218,9 +1361,10 @@ html, body {
   font-weight: 500;
 }
 
-/* ==================== RIGHT BOTTOM: CALENDAR + FAMILY EVENTS ==================== */
+/* ==================== LEFT BOTTOM: CALENDAR + FAMILY EVENTS ==================== */
 .calendar-card {
-  flex: 1 1 0;
+  height: 100%;
+  min-height: 0;
   padding: 9px 12px 9px;
 }
 
@@ -1909,6 +2053,56 @@ html, body {
   font-family: var(--font-mono);
 }
 
+/* ==================== VERSION BADGE & RESET LAYOUT ==================== */
+.version-badge {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 6px;
+  padding: 2px 7px;
+  border-radius: var(--radius-pill);
+  background: rgba(148, 163, 184, 0.14);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  vertical-align: middle;
+}
+
+#btnResetLayout {
+  margin-right: auto;
+}
+
+/* ==================== COMPACT ADAPTATION WHEN DRAGGED NARROW ==================== */
+.col-info.is-compact .clock-hm {
+  font-size: 40px;
+}
+
+.col-info.is-compact .clock-sec {
+  font-size: 20px;
+}
+
+.col-info.is-compact .w-temp {
+  font-size: 24px;
+}
+
+.col-info.is-compact .w-icon {
+  font-size: 22px;
+}
+
+.col-info.is-compact .cal-legend {
+  display: none;
+}
+
+.col-info.is-compact .fc-temps {
+  font-size: 11px;
+}
+
+.col-media.is-compact .media-actions .chip-btn {
+  padding: 0 8px;
+  font-size: 11.5px;
+}
+
 /* ==================== RESPONSIVE FALLBACK (PORTRAIT / SMALL SCREENS) ==================== */
 @media (max-width: 960px), (orientation: portrait) {
   html, body {
@@ -1918,7 +2112,18 @@ html, body {
   .dashboard {
     height: auto;
     grid-template-columns: 1fr;
+    gap: 10px;
     overflow: visible;
+  }
+  .col-pane {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    height: auto;
+    overflow: visible;
+  }
+  .splitter {
+    display: none !important;
   }
   .media-card {
     min-height: 360px;

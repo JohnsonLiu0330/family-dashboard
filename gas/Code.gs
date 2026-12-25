@@ -6,12 +6,14 @@
  *   1. 僅讀取你的 Google Calendar「家庭」日曆（不讀取個人主日曆）
  *   2. 抓取台灣即時新聞官方 RSS（中央社 CNA、公視 PTS、科技新報 TechNews）
  *   3. 直接讀取多本 Google 相簿共享連結（免搬移照片、無需檔案空間存取權限）
- *   4. YouTube 關鍵字搜尋（若啟用 YouTube Data API v3 則走官方 API，未啟用自動備援網頁解析）
+ *   4. YouTube 關鍵字搜尋（官方 YouTube Data API v3 → Innertube JSON → 網頁解析三層自動備援）
  *   5. 所有端點均須驗證 SECRET_TOKEN，確保個資絕不外洩至公開網頁
  *
- * 部署後請將 Web App 網址 (/exec) 與下方的 SECRET_TOKEN 填入 iPad 看板右上角 ⚙️ 設定。
+ * 部署後請將 Web App 網址 (/exec) 與下方的 SECRET_TOKEN 填入 iPad 看板左上角 ⚙️ 設定。
  * ============================================================================
  */
+
+const GAS_VERSION = '2.4';
 
 // ★★★ 請修改以下設定 ★★★
 const CONFIG = {
@@ -77,6 +79,8 @@ function doGet(e) {
       const photos = getGooglePhotosFromAlbums(albumUrls);
       return jsonResponse({
         ok: true,
+        gasVersion: GAS_VERSION,
+        supportsYtSearch: true,
         calendarFound: !!cal,
         calendarName: cal ? cal.getName() : '未找到「' + CONFIG.CALENDAR_NAME + '」',
         albumCount: albumUrls.length,
@@ -87,13 +91,14 @@ function doGet(e) {
 
     if (action === 'ytsearch') {
       const q = String(params.q || '').trim();
-      if (!q) return jsonResponse({ ok: true, query: '', items: [] });
+      if (!q) return jsonResponse({ ok: true, gasVersion: GAS_VERSION, query: '', source: 'none', items: [] });
       return jsonResponse(searchYoutubeVideos(q));
     }
 
     // 預設 action === 'all'
     const payload = {
       ok: true,
+      gasVersion: GAS_VERSION,
       updatedAt: new Date().toISOString(),
       calendar: getFamilyCalendarEvents(),
       news: getCachedNews(),
@@ -381,13 +386,15 @@ function getGooglePhotosFromAlbums(albumUrls) {
   return photos;
 }
 
-// ==================== 4. YOUTUBE 關鍵字搜尋 ====================
+// ==================== 4. YOUTUBE 關鍵字搜尋（三層備援） ====================
 function searchYoutubeVideos(query) {
   const q = String(query || '').trim().slice(0, 120);
-  if (!q) return { ok: true, query: '', source: 'none', items: [] };
+  if (!q) {
+    return { ok: true, gasVersion: GAS_VERSION, query: '', source: 'none', items: [], debug: '' };
+  }
 
   const cache = CacheService.getScriptCache();
-  const cacheKey = makeCacheKey('yt_q_v1_', q.toLowerCase());
+  const cacheKey = makeCacheKey('yt_q_v2_', q.toLowerCase());
   const cached = cache.get(cacheKey);
   if (cached) {
     try { return JSON.parse(cached); } catch (e) {}
@@ -395,6 +402,7 @@ function searchYoutubeVideos(query) {
 
   let items = [];
   let source = 'none';
+  const debugParts = [];
 
   // 第一層：若使用者已開啟 Apps Script 內建「YouTube Data API v3」進階服務，優先走官方 API
   if (typeof YouTube !== 'undefined' && YouTube.Search && typeof YouTube.Search.list === 'function') {
@@ -423,24 +431,46 @@ function searchYoutubeVideos(query) {
           live: sn.liveBroadcastContent === 'live'
         });
       }
-      if (items.length) source = 'api';
+      if (items.length) {
+        source = 'api';
+      } else {
+        debugParts.push('api:0');
+      }
     } catch (apiErr) {
-      // 配額用盡或服務未完成設定時自動降級到第二層
+      debugParts.push('apiErr:' + String(apiErr && apiErr.message ? apiErr.message : apiErr).slice(0, 60));
       items = [];
     }
   }
 
-  // 第二層：免額外設定備援（直接解析 YouTube 搜尋結果頁面 ytInitialData）
+  // 第二層（免設定主力）：YouTube Innertube JSON API
   if (!items.length) {
-    items = fetchYoutubeSearchWeb(q);
-    if (items.length) source = 'web';
+    const itRes = fetchYoutubeSearchInnertube(q);
+    if (itRes.items && itRes.items.length) {
+      items = itRes.items;
+      source = 'innertube';
+    } else if (itRes.debug) {
+      debugParts.push(itRes.debug);
+    }
+  }
+
+  // 第三層（最終備援）：網頁版 ytInitialData 解析
+  if (!items.length) {
+    const webRes = fetchYoutubeSearchWeb(q);
+    if (webRes.items && webRes.items.length) {
+      items = webRes.items;
+      source = 'web';
+    } else if (webRes.debug) {
+      debugParts.push(webRes.debug);
+    }
   }
 
   const payload = {
     ok: true,
+    gasVersion: GAS_VERSION,
     query: q,
     source: source,
-    items: items
+    items: items,
+    debug: items.length ? '' : debugParts.join(' | ')
   };
 
   if (items.length) {
@@ -450,6 +480,157 @@ function searchYoutubeVideos(query) {
   }
 
   return payload;
+}
+
+function joinYoutubeRuns(obj) {
+  if (!obj) return '';
+  if (typeof obj.simpleText === 'string') return obj.simpleText;
+  if (Array.isArray(obj.runs)) {
+    const parts = [];
+    for (let i = 0; i < obj.runs.length; i++) {
+      if (obj.runs[i] && typeof obj.runs[i].text === 'string') {
+        parts.push(obj.runs[i].text);
+      }
+    }
+    return parts.join('');
+  }
+  return '';
+}
+
+function extractYoutubeVideosFromTree(root, maxCount) {
+  const limit = maxCount || 8;
+  const items = [];
+  const seen = {};
+
+  function walk(node) {
+    if (!node || typeof node !== 'object' || items.length >= limit) return;
+    if (node.videoRenderer && node.videoRenderer.videoId) {
+      const v = node.videoRenderer;
+      const vid = String(v.videoId);
+      if (!seen[vid]) {
+        seen[vid] = true;
+        const title = joinYoutubeRuns(v.title);
+        const channel =
+          joinYoutubeRuns(v.ownerText) ||
+          joinYoutubeRuns(v.longBylineText) ||
+          joinYoutubeRuns(v.shortBylineText);
+        const duration = (v.lengthText && v.lengthText.simpleText) || '';
+        let isLive = !duration;
+        if (!isLive && Array.isArray(v.badges)) {
+          for (let b = 0; b < v.badges.length; b++) {
+            const label =
+              (v.badges[b] && v.badges[b].metadataBadgeRenderer && v.badges[b].metadataBadgeRenderer.label) || '';
+            if (/LIVE|直播/i.test(label)) {
+              isLive = true;
+              break;
+            }
+          }
+        }
+        if (!isLive && Array.isArray(v.thumbnailOverlays)) {
+          for (let o = 0; o < v.thumbnailOverlays.length; o++) {
+            const overlay = v.thumbnailOverlays[o] && v.thumbnailOverlays[o].thumbnailOverlayTimeStatusRenderer;
+            if (overlay && overlay.style === 'LIVE') {
+              isLive = true;
+              break;
+            }
+          }
+        }
+        if (title) {
+          items.push({
+            videoId: vid,
+            title: title,
+            channel: channel,
+            thumbnail: 'https://i.ytimg.com/vi/' + vid + '/mqdefault.jpg',
+            duration: isLive ? '' : duration,
+            live: isLive
+          });
+        }
+      }
+      return;
+    }
+
+    if (Array.isArray(node)) {
+      for (let i = 0; i < node.length && items.length < limit; i++) {
+        walk(node[i]);
+      }
+    } else {
+      const keys = Object.keys(node);
+      for (let k = 0; k < keys.length && items.length < limit; k++) {
+        walk(node[keys[k]]);
+      }
+    }
+  }
+
+  walk(root);
+  return items;
+}
+
+function fetchYoutubeSearchInnertube(q) {
+  try {
+    const resp = UrlFetchApp.fetch('https://www.youtube.com/youtubei/v1/search?prettyPrint=false', {
+      method: 'post',
+      contentType: 'application/json',
+      muteHttpExceptions: true,
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15',
+        'Accept-Language': 'zh-TW,zh;q=0.9',
+        'Origin': 'https://www.youtube.com',
+        'Referer': 'https://www.youtube.com/'
+      },
+      payload: JSON.stringify({
+        context: {
+          client: {
+            clientName: 'WEB',
+            clientVersion: '2.20261201.00.00',
+            hl: 'zh-TW',
+            gl: 'TW'
+          }
+        },
+        query: q
+      })
+    });
+    const code = resp.getResponseCode();
+    if (code !== 200) {
+      return { items: [], debug: 'innertubeHTTP:' + code };
+    }
+    const data = JSON.parse(resp.getContentText('UTF-8'));
+    const items = extractYoutubeVideosFromTree(data, 8);
+    return { items: items, debug: items.length ? '' : 'innertube:0' };
+  } catch (err) {
+    return { items: [], debug: 'innertubeErr:' + String(err && err.message ? err.message : err).slice(0, 60) };
+  }
+}
+
+function extractBalancedJson(str, startIdx) {
+  const first = str.indexOf('{', startIdx);
+  if (first === -1) return '';
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  for (let i = first; i < str.length; i++) {
+    const ch = str[i];
+    if (inString) {
+      if (escaped) {
+        escaped = false;
+      } else if (ch === '\\') {
+        escaped = true;
+      } else if (ch === '"') {
+        inString = false;
+      }
+      continue;
+    }
+    if (ch === '"') {
+      inString = true;
+    } else if (ch === '{') {
+      depth++;
+    } else if (ch === '}') {
+      depth--;
+      if (depth === 0) {
+        return str.slice(first, i + 1);
+      }
+    }
+  }
+  return '';
 }
 
 function fetchYoutubeSearchWeb(q) {
@@ -464,80 +645,35 @@ function fetchYoutubeSearchWeb(q) {
       followRedirects: true,
       headers: {
         'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15',
-        'Accept-Language': 'zh-TW,zh;q=0.9'
+        'Accept-Language': 'zh-TW,zh;q=0.9',
+        'Cookie': 'CONSENT=YES+cb.20210328-17-p0.en+FX+667; SOCS=CAI'
       }
     });
-    if (resp.getResponseCode() !== 200) return [];
+    const code = resp.getResponseCode();
+    if (code !== 200) return { items: [], debug: 'webHTTP:' + code };
 
     const html = resp.getContentText('UTF-8');
-    const marker = 'var ytInitialData = ';
-    const markerIdx = html.indexOf(marker);
-    if (markerIdx === -1) return [];
-
-    const jsonStart = markerIdx + marker.length;
-    const jsonEnd = html.indexOf(';</script>', jsonStart);
-    if (jsonEnd === -1) return [];
-
-    const data = JSON.parse(html.slice(jsonStart, jsonEnd));
-    const items = [];
-    const seen = {};
-
-    function walk(node) {
-      if (!node || typeof node !== 'object' || items.length >= 8) return;
-      if (node.videoRenderer && node.videoRenderer.videoId) {
-        const v = node.videoRenderer;
-        const vid = String(v.videoId);
-        if (!seen[vid]) {
-          seen[vid] = true;
-          const title =
-            (v.title && v.title.runs && v.title.runs[0] && v.title.runs[0].text) ||
-            (v.title && v.title.simpleText) ||
-            '';
-          const channel =
-            (v.ownerText && v.ownerText.runs && v.ownerText.runs[0] && v.ownerText.runs[0].text) ||
-            '';
-          const duration = (v.lengthText && v.lengthText.simpleText) || '';
-          let isLive = !duration;
-          if (!isLive && Array.isArray(v.badges)) {
-            for (let b = 0; b < v.badges.length; b++) {
-              const label =
-                (v.badges[b] && v.badges[b].metadataBadgeRenderer && v.badges[b].metadataBadgeRenderer.label) || '';
-              if (/LIVE|直播/i.test(label)) {
-                isLive = true;
-                break;
-              }
-            }
-          }
-          if (title) {
-            items.push({
-              videoId: vid,
-              title: title,
-              channel: channel,
-              thumbnail: 'https://i.ytimg.com/vi/' + vid + '/mqdefault.jpg',
-              duration: isLive ? '' : duration,
-              live: isLive
-            });
-          }
-        }
-        return;
-      }
-
-      if (Array.isArray(node)) {
-        for (let i = 0; i < node.length && items.length < 8; i++) {
-          walk(node[i]);
-        }
-      } else {
-        const keys = Object.keys(node);
-        for (let k = 0; k < keys.length && items.length < 8; k++) {
-          walk(node[keys[k]]);
-        }
+    const markers = ['var ytInitialData = ', 'window["ytInitialData"] = ', 'ytInitialData = '];
+    let markerIdx = -1;
+    let markerLen = 0;
+    for (let m = 0; m < markers.length; m++) {
+      const idx = html.indexOf(markers[m]);
+      if (idx !== -1) {
+        markerIdx = idx;
+        markerLen = markers[m].length;
+        break;
       }
     }
+    if (markerIdx === -1) return { items: [], debug: 'webNoMarker' };
 
-    walk(data);
-    return items;
+    const jsonText = extractBalancedJson(html, markerIdx + markerLen);
+    if (!jsonText) return { items: [], debug: 'webBadJson' };
+
+    const data = JSON.parse(jsonText);
+    const items = extractYoutubeVideosFromTree(data, 8);
+    return { items: items, debug: items.length ? '' : 'web:0' };
   } catch (err) {
-    return [];
+    return { items: [], debug: 'webErr:' + String(err && err.message ? err.message : err).slice(0, 60) };
   }
 }
 

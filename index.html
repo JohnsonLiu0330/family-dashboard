@@ -12,12 +12,124 @@
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/svg+xml" href="./icon.svg" />
   <link rel="apple-touch-icon" href="./icon.svg" />
-  <link rel="stylesheet" href="./styles.css" />
+  <link rel="stylesheet" href="./styles.css?v=20261225d" />
 </head>
 <body>
   <div id="app" class="dashboard">
-    <!-- ==================== LEFT COLUMN (55%): HERO MEDIA + LIVE NEWS ==================== -->
-    <section class="col-left">
+    <!-- ==================== LEFT COLUMN: CLOCK + WEATHER + CALENDAR ==================== -->
+    <section id="colInfo" class="col-pane col-info">
+      <!-- CLOCK & DUAL-LOCATION 3-DAY WEATHER CARD -->
+      <article id="clockWeatherCard" class="card clock-weather-card">
+        <div class="clock-top-bar">
+          <div class="sync-status">
+            <span id="syncDot" class="sync-dot"></span>
+            <span id="syncText">準備更新…</span>
+          </div>
+          <div class="utility-btns">
+            <button id="btnRefreshNow" class="util-btn" type="button" title="立即更新全部資料">↻</button>
+            <button id="btnNightNow" class="util-btn" type="button" title="立即進入夜間微光時鐘">🌙</button>
+            <button id="btnSettings" class="util-btn" type="button" title="看板設定">⚙️</button>
+          </div>
+        </div>
+
+        <div class="clock-block">
+          <div class="clock-digits" aria-label="目前時間">
+            <span id="clockHM" class="clock-hm">--:--</span><span id="clockSec" class="clock-sec">:00</span>
+          </div>
+          <div class="clock-date-row">
+            <span id="dateGregorian" class="date-main">----年--月--日</span>
+            <span class="date-sep">·</span>
+            <span id="dateLunar" class="date-lunar">農曆--</span>
+            <span id="todayHolidayBadge" class="holiday-pill hidden"></span>
+          </div>
+        </div>
+
+        <div class="divider"></div>
+
+        <!-- WEATHER SECTION -->
+        <div class="weather-block">
+          <div class="loc-pills">
+            <button id="locPill0" class="loc-pill active" type="button">
+              <span class="loc-pin">📍</span>
+              <span id="locName0" class="loc-name">定位中…</span>
+              <span id="locTemp0" class="loc-temp">--°</span>
+            </button>
+            <button id="locPill1" class="loc-pill" type="button">
+              <span class="loc-pin">📌</span>
+              <span id="locName1" class="loc-name">桃園龜山</span>
+              <span id="locTemp1" class="loc-temp">--°</span>
+            </button>
+          </div>
+
+          <div class="weather-current-row">
+            <div class="weather-now-left">
+              <span id="wIcon" class="w-icon">⛅</span>
+              <span id="wTemp" class="w-temp">--°</span>
+              <div class="w-desc-col">
+                <div id="wCond" class="w-cond">載入天氣中</div>
+                <div id="wFeels" class="w-feels">體感 --°</div>
+              </div>
+            </div>
+            <div class="weather-now-right">
+              <div class="w-metric">
+                <span class="w-metric-label">降雨</span>
+                <span id="wRainNow" class="w-metric-val">--%</span>
+              </div>
+              <div class="w-metric">
+                <span class="w-metric-label">AQI</span>
+                <span id="wAqi" class="aqi-badge">--</span>
+              </div>
+            </div>
+          </div>
+
+          <div id="weatherForecast" class="forecast-grid">
+            <div class="forecast-item"><div class="fc-day">今天</div><div class="fc-icon">⛅</div><div class="fc-rain">--%</div><div class="fc-temps">--° / --°</div></div>
+            <div class="forecast-item"><div class="fc-day">明天</div><div class="fc-icon">⛅</div><div class="fc-rain">--%</div><div class="fc-temps">--° / --°</div></div>
+            <div class="forecast-item"><div class="fc-day">後天</div><div class="fc-icon">⛅</div><div class="fc-rain">--%</div><div class="fc-temps">--° / --°</div></div>
+          </div>
+        </div>
+      </article>
+
+      <div id="splitLeftRows" class="splitter splitter-h" role="separator" aria-orientation="horizontal" aria-label="調整時鐘天氣與日曆高度比例" title="拖曳調整高度，雙擊恢復預設" tabindex="0"><span class="splitter-grip"></span></div>
+
+      <!-- MONTHLY CALENDAR + 7-DAY FAMILY SCHEDULE CARD -->
+      <article id="calendarCard" class="card calendar-card">
+        <header class="card-header cal-header">
+          <div class="cal-month-nav">
+            <button id="btnPrevMonth" class="cal-nav-btn" type="button" aria-label="上個月">‹</button>
+            <h2 id="calMonthTitle" class="cal-month-title">2026年 12月</h2>
+            <button id="btnNextMonth" class="cal-nav-btn" type="button" aria-label="下個月">›</button>
+            <button id="btnTodayMonth" class="mini-pill" type="button">今天</button>
+          </div>
+          <div class="cal-legend">
+            <span class="legend-item"><i class="dot family"></i>家庭</span>
+            <span class="legend-item"><i class="dot holiday"></i>國定假日</span>
+          </div>
+        </header>
+
+        <div class="cal-weekdays">
+          <span class="sun">日</span><span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span class="sat">六</span>
+        </div>
+        <div id="calGrid" class="cal-grid"></div>
+
+        <div class="divider cal-divider"></div>
+
+        <div class="events-section">
+          <div class="events-header">
+            <span id="eventsHeading" class="events-heading">未來 7 天家庭行程</span>
+            <button id="btnResetDayFilter" class="mini-pill hidden" type="button">顯示全部 7 天</button>
+          </div>
+          <ul id="eventsList" class="events-list">
+            <li class="event-empty">正在整理近期行程…</li>
+          </ul>
+        </div>
+      </article>
+    </section>
+
+    <div id="splitCols" class="splitter splitter-v" role="separator" aria-orientation="vertical" aria-label="調整左右欄寬度比例" title="拖曳調整左右寬度，雙擊恢復預設" tabindex="0"><span class="splitter-grip"></span></div>
+
+    <!-- ==================== RIGHT COLUMN: HERO MEDIA + LIVE NEWS ==================== -->
+    <section id="colMedia" class="col-pane col-media">
       <!-- HERO MEDIA CARD: YOUTUBE <-> FAMILY PHOTO ALBUM -->
       <article id="mediaCard" class="card media-card">
         <header class="card-header media-header">
@@ -89,7 +201,7 @@
             <div id="photoEmptyState" class="photo-empty hidden">
               <div class="photo-empty-icon">🖼️</div>
               <div class="photo-empty-title">尚未連結家庭相簿</div>
-              <div class="photo-empty-desc">點右上角 ⚙️ 設定貼上 GAS API 與 Google 相簿共享連結（支援多本相簿），即可自動輪播家庭回憶照片</div>
+              <div class="photo-empty-desc">點左上角 ⚙️ 設定貼上 GAS API 與 Google 相簿共享連結（支援多本相簿），即可自動輪播家庭回憶照片</div>
               <button id="btnPhotoOpenSettings" class="chip-btn accent" type="button">前往設定連結</button>
             </div>
             <div id="photoCaptionBar" class="photo-caption hidden">
@@ -120,8 +232,10 @@
         </div>
       </article>
 
+      <div id="splitRightRows" class="splitter splitter-h" role="separator" aria-orientation="horizontal" aria-label="調整影音與新聞高度比例" title="拖曳調整高度，雙擊恢復預設" tabindex="0"><span class="splitter-grip"></span></div>
+
       <!-- LIVE NEWS CARD -->
-      <article class="card news-card">
+      <article id="newsCard" class="card news-card">
         <header class="card-header news-header">
           <div class="news-title-group">
             <h2 class="card-title">即時新聞重點</h2>
@@ -142,115 +256,8 @@
         </ul>
       </article>
     </section>
-
-    <!-- ==================== RIGHT COLUMN (45%): CLOCK + WEATHER + CALENDAR ==================== -->
-    <section class="col-right">
-      <!-- CLOCK & DUAL-LOCATION 3-DAY WEATHER CARD -->
-      <article class="card clock-weather-card">
-        <div class="clock-top-bar">
-          <div class="sync-status">
-            <span id="syncDot" class="sync-dot"></span>
-            <span id="syncText">準備更新…</span>
-          </div>
-          <div class="utility-btns">
-            <button id="btnRefreshNow" class="util-btn" type="button" title="立即更新全部資料">↻</button>
-            <button id="btnNightNow" class="util-btn" type="button" title="立即進入夜間微光時鐘">🌙</button>
-            <button id="btnSettings" class="util-btn" type="button" title="看板設定">⚙️</button>
-          </div>
-        </div>
-
-        <div class="clock-block">
-          <div class="clock-digits" aria-label="目前時間">
-            <span id="clockHM" class="clock-hm">--:--</span><span id="clockSec" class="clock-sec">:00</span>
-          </div>
-          <div class="clock-date-row">
-            <span id="dateGregorian" class="date-main">----年--月--日</span>
-            <span class="date-sep">·</span>
-            <span id="dateLunar" class="date-lunar">農曆--</span>
-            <span id="todayHolidayBadge" class="holiday-pill hidden"></span>
-          </div>
-        </div>
-
-        <div class="divider"></div>
-
-        <!-- WEATHER SECTION -->
-        <div class="weather-block">
-          <div class="loc-pills">
-            <button id="locPill0" class="loc-pill active" type="button">
-              <span class="loc-pin">📍</span>
-              <span id="locName0" class="loc-name">定位中…</span>
-              <span id="locTemp0" class="loc-temp">--°</span>
-            </button>
-            <button id="locPill1" class="loc-pill" type="button">
-              <span class="loc-pin">📌</span>
-              <span id="locName1" class="loc-name">桃園龜山</span>
-              <span id="locTemp1" class="loc-temp">--°</span>
-            </button>
-          </div>
-
-          <div class="weather-current-row">
-            <div class="weather-now-left">
-              <span id="wIcon" class="w-icon">⛅</span>
-              <span id="wTemp" class="w-temp">--°</span>
-              <div class="w-desc-col">
-                <div id="wCond" class="w-cond">載入天氣中</div>
-                <div id="wFeels" class="w-feels">體感 --°</div>
-              </div>
-            </div>
-            <div class="weather-now-right">
-              <div class="w-metric">
-                <span class="w-metric-label">降雨</span>
-                <span id="wRainNow" class="w-metric-val">--%</span>
-              </div>
-              <div class="w-metric">
-                <span class="w-metric-label">AQI</span>
-                <span id="wAqi" class="aqi-badge">--</span>
-              </div>
-            </div>
-          </div>
-
-          <div id="weatherForecast" class="forecast-grid">
-            <div class="forecast-item"><div class="fc-day">今天</div><div class="fc-icon">⛅</div><div class="fc-rain">--%</div><div class="fc-temps">--° / --°</div></div>
-            <div class="forecast-item"><div class="fc-day">明天</div><div class="fc-icon">⛅</div><div class="fc-rain">--%</div><div class="fc-temps">--° / --°</div></div>
-            <div class="forecast-item"><div class="fc-day">後天</div><div class="fc-icon">⛅</div><div class="fc-rain">--%</div><div class="fc-temps">--° / --°</div></div>
-          </div>
-        </div>
-      </article>
-
-      <!-- MONTHLY CALENDAR + 7-DAY FAMILY SCHEDULE CARD -->
-      <article class="card calendar-card">
-        <header class="card-header cal-header">
-          <div class="cal-month-nav">
-            <button id="btnPrevMonth" class="cal-nav-btn" type="button" aria-label="上個月">‹</button>
-            <h2 id="calMonthTitle" class="cal-month-title">2026年 12月</h2>
-            <button id="btnNextMonth" class="cal-nav-btn" type="button" aria-label="下個月">›</button>
-            <button id="btnTodayMonth" class="mini-pill" type="button">今天</button>
-          </div>
-          <div class="cal-legend">
-            <span class="legend-item"><i class="dot family"></i>家庭</span>
-            <span class="legend-item"><i class="dot holiday"></i>國定假日</span>
-          </div>
-        </header>
-
-        <div class="cal-weekdays">
-          <span class="sun">日</span><span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span class="sat">六</span>
-        </div>
-        <div id="calGrid" class="cal-grid"></div>
-
-        <div class="divider cal-divider"></div>
-
-        <div class="events-section">
-          <div class="events-header">
-            <span id="eventsHeading" class="events-heading">未來 7 天家庭行程</span>
-            <button id="btnResetDayFilter" class="mini-pill hidden" type="button">顯示全部 7 天</button>
-          </div>
-          <ul id="eventsList" class="events-list">
-            <li class="event-empty">正在整理近期行程…</li>
-          </ul>
-        </div>
-      </article>
-    </section>
   </div>
+  <div id="resizeToast" class="resize-toast hidden" aria-live="polite"></div>
 
   <!-- ==================== FULLSCREEN DIGITAL PHOTO FRAME OVERLAY ==================== -->
   <div id="photoFrameOverlay" class="photo-frame-overlay hidden" role="dialog" aria-label="全螢幕數位相框">
@@ -353,7 +360,7 @@
   <div id="settingsModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
     <div class="modal-box settings-modal-box">
       <header class="modal-header">
-        <h3>看板設定</h3>
+        <h3>看板設定 <span class="version-badge">v2.4</span></h3>
         <button id="btnCloseSettings" class="modal-close" type="button">✕</button>
       </header>
 
@@ -427,7 +434,7 @@
 
         <!-- TAB: YOUTUBE -->
         <div id="stab-youtube" class="s-panel">
-          <p class="s-hint">管理左上方快捷頻道按鈕，可增刪或恢復預設。</p>
+          <p class="s-hint">管理右上方快捷頻道按鈕，可增刪或恢復預設。</p>
           <ul id="ytSettingsList" class="yt-settings-list"></ul>
           <div class="inline-actions" style="margin-top: 10px;">
             <button id="btnResetYtChannels" class="chip-btn" type="button">恢復預設 5 個頻道</button>
@@ -455,14 +462,15 @@
         </div>
       </div>
 
-      <footer class="modal-footer">
+      <footer class="modal-footer settings-footer">
+        <button id="btnResetLayout" class="chip-btn" type="button" title="恢復左右與上下區塊預設比例">↺ 重置版面比例</button>
         <button id="btnCancelSettings" class="chip-btn" type="button">取消</button>
         <button id="btnSaveSettings" class="chip-btn accent" type="button">儲存設定並更新</button>
       </footer>
     </div>
   </div>
 
-  <script src="./holidays-tw.js"></script>
-  <script src="./app.js"></script>
+  <script src="./holidays-tw.js?v=20261225d"></script>
+  <script src="./app.js?v=20261225d"></script>
 </body>
 </html>
