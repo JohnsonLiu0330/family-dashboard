@@ -13,4 +13,4 @@
 - **夜間微光時鐘待機**：預設 `23:00–06:30` 自動調暗畫面、暫停 YouTube 播放並顯示防烙印微偏移極簡時鐘，隔天自動恢復。
 
 ## 啟用家庭日曆、多本 Google 相簿、YouTube 搜尋與 Premium
-本公開儲存庫不含任何個人資料或金鑰。請依照 [`GAS-SETUP.md`](./GAS-SETUP.md) 的 3 個步驟部署 [`gas/Code.gs`](./gas/Code.gs)（不含 Google Drive 權限），再於看板右上角 ⚙️ 輸入網址、密鑰與 Google 相簿共享連結即可啟用全部雲端功能；YouTube Premium 登入設定方式亦詳見該指南。
+本公開儲存庫不含任何個人資料或金鑰。請依照 [`GAS-SETUP.md`](./GAS-SETUP.md) 的 3 個步驟部署 [`gas/Code.gs`](./gas/Code.gs)（不含 Google Drive 權限），再於看板左上角 ⚙️ 輸入網址、密鑰與 Google 相簿共享連結即可啟用全部雲端功能；YouTube Premium 登入設定方式亦詳見該指南。

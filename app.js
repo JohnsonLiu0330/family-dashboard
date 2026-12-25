@@ -987,7 +987,7 @@
     $('newsTabIntl').classList.toggle('active', state.newsCategory === 'intl');
 
     if (!items.length) {
-      list.innerHTML = `<li class="news-skeleton">暫無新聞資料，點擊右上角 ↻ 重新整理或於設定連結 GAS API</li>`;
+      list.innerHTML = `<li class="news-skeleton">暫無新聞資料，點擊左上角 ↻ 重新整理或於設定連結 GAS API</li>`;
       return;
     }
 
@@ -1180,7 +1180,7 @@
 
     if (!combined.length) {
       const hint = !config.gasUrl
-        ? '未來 7 天無國定假日 · 點右上角 ⚙️ 連結「家庭」Google Calendar'
+        ? '未來 7 天無國定假日 · 點左上角 ⚙️ 連結「家庭」Google Calendar'
         : '這段期間目前沒有安排家庭行程';
       list.innerHTML = `<li class="event-empty">${hint}</li>`;
       return;
@@ -1194,7 +1194,7 @@
       </li>
     `);
     if (!config.gasUrl && !state.selectedDateKey) {
-      rows.push(`<li class="event-empty" style="padding:4px 6px;font-size:11px;">尚未連結「家庭」Google Calendar · 點右上角 ⚙️ 設定</li>`);
+      rows.push(`<li class="event-empty" style="padding:4px 6px;font-size:11px;">尚未連結「家庭」Google Calendar · 點左上角 ⚙️ 設定</li>`);
     }
     list.innerHTML = rows.join('');
   }
