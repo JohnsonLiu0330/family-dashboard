@@ -494,8 +494,9 @@ html, body {
 .photo-empty-desc {
   font-size: 12px;
   color: var(--text-secondary);
-  max-width: 340px;
-  line-height: 1.5;
+  max-width: 390px;
+  line-height: 1.55;
+  text-wrap: balance;
 }
 
 .photo-controls {

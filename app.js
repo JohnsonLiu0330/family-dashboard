@@ -12,7 +12,7 @@
   const STORAGE_KEY = 'family_dashboard_config_v1';
 
   const DEFAULT_CHANNELS = [
-    { id: 'pts',  name: '公視新聞 24H',   type: 'live_channel', value: 'UCexpzYDEnfmAvPSfG4xbcjA' },
+    { id: 'pts',  name: '公視 24H 直播',  type: 'live_channel', value: 'UCXgIO9jJVsX5_2ideiSkfvA' },
     { id: 'tvbs', name: 'TVBS 新聞 24H',  type: 'live_channel', value: 'UC5nwNW4KdC0SzrhF9BXEYOQ' },
     { id: 'sisy', name: '文茜的世界周報', type: 'playlist',     value: 'UU6ebRQXZfOLrKALxwUh84Sg' },
     { id: 'lofi', name: 'Lo-Fi 輕音樂',   type: 'live_channel', value: 'UCSJ4gkVC6NrvII8umztf0Ow' },
@@ -984,13 +984,17 @@
       return;
     }
 
-    list.innerHTML = combined.slice(0, 8).map((item) => `
+    const rows = combined.slice(0, 8).map((item) => `
       <li class="event-item">
         <span class="dot ${item.type === 'holiday' ? 'holiday' : 'family'}"></span>
         <span class="event-when">${escapeHtml(item.when)}</span>
         <span class="event-title">${escapeHtml(item.title)}</span>
       </li>
-    `).join('');
+    `);
+    if (!config.gasUrl && !state.selectedDateKey) {
+      rows.push(`<li class="event-empty" style="padding:4px 6px;font-size:11px;">尚未連結「家庭」Google Calendar · 點右上角 ⚙️ 設定</li>`);
+    }
+    list.innerHTML = rows.join('');
   }
 
   // ==================== GAS PRIVATE BACKEND SYNC ====================
@@ -1195,7 +1199,14 @@
         return;
       }
       list.innerHTML = results.map((r, i) => {
-        const sub = [r.admin1, r.country].filter(Boolean).join(', ');
+        const cleanRegion = (val) => String(val || '')
+          .replace(/臺灣省\s*or\s*台灣省/gi, '台灣')
+          .replace(/台湾/g, '台灣')
+          .replace(/\s+or\s+.*$/i, '')
+          .trim();
+        const a1 = cleanRegion(r.admin1);
+        const co = cleanRegion(r.country);
+        const sub = [a1 && a1 !== co ? a1 : '', co].filter(Boolean).join(' · ');
         return `
           <li>
             <button class="city-result-btn" data-city-idx="${i}" type="button">
@@ -1359,10 +1370,16 @@
     $('btnPhotoOpenSettings').addEventListener('click', () => openSettingsModal('gas'));
     $('btnPhotoPrev').addEventListener('click', () => stepPhoto(-1));
     $('btnPhotoNext').addEventListener('click', () => stepPhoto(1));
+    const SVG_PLAY = '<svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor"><path d="M5 3l8 5-8 5V3z"/></svg>';
+    const SVG_PAUSE = '<svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor"><rect x="3.5" y="3" width="3" height="10" rx="1"/><rect x="9.5" y="3" width="3" height="10" rx="1"/></svg>';
+    const syncPhotoPauseButtons = () => {
+      $('btnPhotoPlayPause').innerHTML = state.photoPaused ? SVG_PLAY : SVG_PAUSE;
+      $('btnFsPause').textContent = state.photoPaused ? '▶ 繼續' : '⏸ 暫停';
+    };
+
     $('btnPhotoPlayPause').addEventListener('click', () => {
       state.photoPaused = !state.photoPaused;
-      $('btnPhotoPlayPause').textContent = state.photoPaused ? '▶' : '⏸';
-      $('btnFsPause').textContent = state.photoPaused ? '▶ 繼續' : '⏸ 暫停';
+      syncPhotoPauseButtons();
     });
     $('btnPhotoShuffle').addEventListener('click', () => {
       config.photoOrder = config.photoOrder === 'shuffle' ? 'sequential' : 'shuffle';
@@ -1383,8 +1400,7 @@
     $('btnFsNext').addEventListener('click', () => { stepPhoto(1); revealFsControlsTemporarily(); });
     $('btnFsPause').addEventListener('click', () => {
       state.photoPaused = !state.photoPaused;
-      $('btnPhotoPlayPause').textContent = state.photoPaused ? '▶' : '⏸';
-      $('btnFsPause').textContent = state.photoPaused ? '▶ 繼續' : '⏸ 暫停';
+      syncPhotoPauseButtons();
       revealFsControlsTemporarily();
     });
     $('btnFsExit').addEventListener('click', closeFullscreenPhotoFrame);
