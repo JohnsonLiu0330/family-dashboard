@@ -1250,11 +1250,26 @@ body.is-resizing-h {
 }
 
 .clock-block {
+  width: 100%;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
   padding: 0 2px;
   flex-shrink: 0;
+}
+
+.clock-digital-view {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+.clock-digits-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
 }
 
 .clock-digits {
@@ -1263,6 +1278,7 @@ body.is-resizing-h {
   line-height: 1;
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.02em;
+  cursor: pointer;
 }
 
 .clock-hm {
@@ -1276,6 +1292,124 @@ body.is-resizing-h {
   font-weight: 600;
   color: var(--accent-amber);
   margin-left: 3px;
+}
+
+/* Digital face: Flip Clock */
+.clock-digits.face-flip {
+  align-items: center;
+  gap: 4px;
+}
+
+.clock-digits.face-flip .clock-hm {
+  font-size: 36px;
+  padding: 3px 8px;
+  border-radius: 7px;
+  background: linear-gradient(180deg, #1d2736 0%, #161f2c 49%, #0d131b 51%, #17202d 100%);
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 3px 8px rgba(0, 0, 0, 0.35);
+}
+
+.clock-digits.face-flip .clock-sec {
+  font-size: 18px;
+  margin-left: 0;
+  padding: 3px 5px;
+  border-radius: 6px;
+  background: linear-gradient(180deg, #1e2734 0%, #161e29 49%, #0c121a 51%, #17202c 100%);
+  border: 1px solid rgba(245, 176, 65, 0.34);
+}
+
+/* Digital face: Retro Amber LED */
+.clock-digits.face-led {
+  font-family: var(--font-mono);
+}
+
+.clock-digits.face-led .clock-hm {
+  font-size: 40px;
+  color: #fbbf24;
+  text-shadow: 0 0 12px rgba(245, 176, 65, 0.38);
+  letter-spacing: 0.02em;
+}
+
+.clock-digits.face-led .clock-sec {
+  font-size: 19px;
+  color: #f59e0b;
+  text-shadow: 0 0 8px rgba(245, 176, 65, 0.3);
+}
+
+.clock-face-chip {
+  height: 20px;
+  padding: 0 7px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-subtle);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text-muted);
+  font-family: inherit;
+  font-size: 10px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: all 0.15s ease;
+}
+
+.clock-face-chip:hover {
+  border-color: rgba(245, 176, 65, 0.5);
+  color: var(--accent-amber);
+}
+
+/* Analog Clock View */
+.clock-analog-view {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-height: 76px;
+}
+
+.clock-analog-mount {
+  width: 76px;
+  height: 76px;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
+.clock-analog-mount svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.clock-analog-meta {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.clock-analog-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.clock-analog-digital {
+  font-family: var(--font-mono);
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--accent-amber);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+}
+
+.clock-analog-meta .date-main {
+  font-size: 12px;
+}
+
+.clock-analog-meta .clock-date-row {
+  margin-top: 0;
+  font-size: 11px;
 }
 
 .clock-date-row {
@@ -1879,13 +2013,60 @@ body.is-resizing-h {
   text-align: center;
 }
 
+.night-clock-wrap {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 22px;
+}
+
+.night-analog-mount {
+  width: 118px;
+  height: 118px;
+  flex-shrink: 0;
+  opacity: 0.56;
+}
+
+.night-analog-mount svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.night-clock-text {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.night-clock-wrap.has-analog .night-clock-text {
+  align-items: flex-start;
+}
+
 .night-clock {
-  font-size: 106px;
+  display: inline-flex;
+  align-items: baseline;
+  font-size: 98px;
   font-weight: 700;
   line-height: 1;
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.02em;
   color: rgba(245, 176, 65, 0.46);
+}
+
+.night-clock-wrap.has-analog .night-clock {
+  font-size: 68px;
+}
+
+.night-clock-sec {
+  font-size: 46px;
+  font-weight: 600;
+  color: rgba(245, 176, 65, 0.34);
+  margin-left: 4px;
+}
+
+.night-clock-wrap.has-analog .night-clock-sec {
+  font-size: 32px;
 }
 
 .night-date-row {
@@ -3084,9 +3265,129 @@ body.is-resizing-h {
   border: 1px solid rgba(245, 176, 65, 0.4);
 }
 
+/* ==================== YOUTUBE EDITOR & CLOCK FACE PICKER ==================== */
+.yt-setting-actions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.yt-editor-box {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid var(--border-subtle);
+}
+
+.yt-editor-grid {
+  display: grid;
+  grid-template-columns: 0.9fr 1.5fr;
+  gap: 7px;
+}
+
+.clock-mode-toggle {
+  display: flex;
+  gap: 6px;
+}
+
+.clock-mode-toggle .chip-btn.active {
+  background: var(--accent-amber-soft);
+  border-color: rgba(245, 176, 65, 0.55);
+  color: var(--accent-amber);
+}
+
+.clock-face-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.clock-face-grid.is-digital {
+  grid-template-columns: repeat(3, 1fr);
+}
+
+.clock-face-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 9px 6px;
+  border-radius: 10px;
+  border: 1px solid var(--border-subtle);
+  background: rgba(255, 255, 255, 0.028);
+  color: var(--text-secondary);
+  cursor: pointer;
+  font-family: inherit;
+  transition: all 0.15s ease;
+}
+
+.clock-face-card:hover {
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+}
+
+.clock-face-card.active {
+  border-color: rgba(245, 176, 65, 0.65);
+  background: var(--accent-amber-soft);
+  color: var(--accent-amber);
+}
+
+.clock-face-preview-svg {
+  width: 56px;
+  height: 56px;
+}
+
+.clock-face-preview-svg svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.clock-face-preview-dig {
+  font-size: 16px;
+  font-weight: 700;
+  padding: 7px 9px;
+  border-radius: 6px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+  color: #f1f5f9;
+}
+
+.clock-face-preview-dig.prev-flip {
+  background: linear-gradient(180deg, #1d2736 0%, #161f2c 49%, #0d131b 51%, #17202d 100%);
+  border: 1px solid rgba(148, 163, 184, 0.28);
+}
+
+.clock-face-preview-dig.prev-led {
+  font-family: var(--font-mono);
+  color: #fbbf24;
+  text-shadow: 0 0 8px rgba(245, 176, 65, 0.4);
+  background: #0d131b;
+  border: 1px solid rgba(245, 176, 65, 0.24);
+}
+
+.clock-face-name {
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
 /* ==================== COMPACT ADAPTATION WHEN DRAGGED NARROW ==================== */
 .col-info.is-compact .clock-hm {
   font-size: 38px;
+}
+
+.col-info.is-compact .clock-digits.face-flip .clock-hm {
+  font-size: 30px;
+}
+
+.col-info.is-compact .clock-analog-mount {
+  width: 64px;
+  height: 64px;
 }
 
 .col-info.is-compact .clock-sec {

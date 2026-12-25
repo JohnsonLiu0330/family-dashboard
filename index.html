@@ -12,7 +12,7 @@
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/svg+xml" href="./icon.svg" />
   <link rel="apple-touch-icon" href="./icon.svg" />
-  <link rel="stylesheet" href="./styles.css?v=20261225h" />
+  <link rel="stylesheet" href="./styles.css?v=20261225i" />
 </head>
 <body>
   <div id="app" class="dashboard">
@@ -26,21 +26,43 @@
             <span id="syncText">準備更新…</span>
           </div>
           <div class="utility-btns">
+            <button id="btnToggleClockMode" class="util-btn" type="button" title="切換數位／類比時鐘">🕒</button>
             <button id="btnRefreshNow" class="util-btn" type="button" title="立即更新全部資料">↻</button>
             <button id="btnNightNow" class="util-btn" type="button" title="立即進入夜間微光時鐘">🌙</button>
             <button id="btnSettings" class="util-btn" type="button" title="看板設定">⚙️</button>
           </div>
         </div>
 
-        <div class="clock-block">
-          <div class="clock-digits" aria-label="目前時間">
-            <span id="clockHM" class="clock-hm">--:--</span><span id="clockSec" class="clock-sec">:00</span>
+        <div id="clockBlock" class="clock-block">
+          <!-- Digital View -->
+          <div id="clockDigitalView" class="clock-digital-view">
+            <div class="clock-digits-row">
+              <div id="clockDigits" class="clock-digits face-modern" aria-label="目前時間" title="點擊切換數位錶面">
+                <span id="clockHM" class="clock-hm">--:--</span><span id="clockSec" class="clock-sec">:00</span>
+              </div>
+              <button id="btnCycleDigitalFace" class="clock-face-chip" type="button" title="切換數位錶面">經典數位 ↻</button>
+            </div>
+            <div class="clock-date-row">
+              <span id="dateGregorian" class="date-main">----年--月--日</span>
+              <span class="date-sep">·</span>
+              <span id="dateLunar" class="date-lunar">農曆--</span>
+              <span id="todayHolidayBadge" class="holiday-pill hidden"></span>
+            </div>
           </div>
-          <div class="clock-date-row">
-            <span id="dateGregorian" class="date-main">----年--月--日</span>
-            <span class="date-sep">·</span>
-            <span id="dateLunar" class="date-lunar">農曆--</span>
-            <span id="todayHolidayBadge" class="holiday-pill hidden"></span>
+          <!-- Analog View -->
+          <div id="clockAnalogView" class="clock-analog-view hidden">
+            <div id="clockAnalogMount" class="clock-analog-mount" aria-label="類比時鐘" title="點擊切換類比錶面"></div>
+            <div class="clock-analog-meta">
+              <div class="clock-analog-top">
+                <span id="clockAnalogDigital" class="clock-analog-digital">--:--:--</span>
+                <button id="btnCycleAnalogFace" class="clock-face-chip" type="button" title="切換類比錶面">經典紳士 ↻</button>
+              </div>
+              <div id="dateGregorianAnalog" class="date-main">----年--月--日</div>
+              <div class="clock-date-row">
+                <span id="dateLunarAnalog" class="date-lunar">農曆--</span>
+                <span id="todayHolidayBadgeAnalog" class="holiday-pill hidden"></span>
+              </div>
+            </div>
           </div>
         </div>
 
@@ -331,10 +353,17 @@
   <div id="nightOverlay" class="night-overlay hidden" role="dialog" aria-label="夜間微光待機">
     <div id="nightClockBox" class="night-stage">
       <div class="night-top">
-        <div id="nightClock" class="night-clock">23:00</div>
-        <div class="night-date-row">
-          <span id="nightDate" class="night-date">12月25日（五） · 農曆十一月十七</span>
-          <span id="nightHolidayBadge" class="night-holiday-pill hidden"></span>
+        <div id="nightClockWrap" class="night-clock-wrap">
+          <div id="nightAnalogMount" class="night-analog-mount hidden" aria-hidden="true"></div>
+          <div class="night-clock-text">
+            <div id="nightClock" class="night-clock">
+              <span id="nightClockHM">23:00</span><span id="nightClockSec" class="night-clock-sec">:00</span>
+            </div>
+            <div class="night-date-row">
+              <span id="nightDate" class="night-date">12月25日（五） · 農曆十一月十七</span>
+              <span id="nightHolidayBadge" class="night-holiday-pill hidden"></span>
+            </div>
+          </div>
         </div>
       </div>
 
@@ -487,7 +516,7 @@
   <div id="settingsModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
     <div class="modal-box settings-modal-box">
       <header class="modal-header">
-        <h3>看板設定 <span class="version-badge">v2.7</span></h3>
+        <h3>看板設定 <span class="version-badge">v2.8</span></h3>
         <button id="btnCloseSettings" class="modal-close" type="button">✕</button>
       </header>
 
@@ -497,7 +526,7 @@
         <button class="s-tab" data-stab="weather" type="button">⛅ 天氣地點</button>
         <button class="s-tab" data-stab="bus" type="button">🚌 公車動態</button>
         <button class="s-tab" data-stab="youtube" type="button">📺 YouTube</button>
-        <button class="s-tab" data-stab="night" type="button">🌙 夜間待機</button>
+        <button class="s-tab" data-stab="night" type="button">🕒 時鐘與夜間</button>
       </div>
 
       <div class="settings-body">
@@ -587,21 +616,43 @@
 
         <!-- TAB: YOUTUBE -->
         <div id="stab-youtube" class="s-panel">
-          <p class="s-hint">管理右上方快捷頻道按鈕，可增刪或恢復預設。</p>
+          <p class="s-hint">管理右上方快捷頻道按鈕（上限 <strong>5 個</strong>，目前 <strong id="ytCountBadge">5 / 5</strong>），可直接新增、修改名稱／網址或刪除。</p>
           <ul id="ytSettingsList" class="yt-settings-list"></ul>
-          <div class="inline-actions" style="margin-top: 10px;">
+          <div id="ytChannelEditor" class="yt-editor-box">
+            <div id="ytEditorHeading" class="s-section-title">新增快捷頻道</div>
+            <div class="yt-editor-grid">
+              <input id="inputYtChName" class="text-input" type="text" maxlength="18" placeholder="頻道名稱（例：爵士音樂）" />
+              <input id="inputYtChSource" class="text-input" type="text" placeholder="YouTube 網址、影片／播放清單／頻道 ID" />
+            </div>
+            <div class="inline-actions">
+              <button id="btnYtEditorSubmit" class="chip-btn accent" type="button">+ 新增頻道</button>
+              <button id="btnYtEditorCancel" class="chip-btn hidden" type="button">取消修改</button>
+            </div>
+            <div id="ytEditorFeedback" class="s-hint hidden"></div>
+          </div>
+          <div class="inline-actions" style="margin-top: 6px;">
             <button id="btnResetYtChannels" class="chip-btn" type="button">恢復預設 5 個頻道</button>
             <button id="btnOpenYtLoginFromSettings" class="chip-btn accent" type="button">👤 YouTube Premium 登入教學</button>
           </div>
         </div>
 
-        <!-- TAB: NIGHT STANDBY -->
+        <!-- TAB: CLOCK & NIGHT STANDBY -->
         <div id="stab-night" class="s-panel">
+          <div class="s-section-title">時鐘模式與錶面樣式</div>
+          <div class="clock-mode-toggle">
+            <button id="btnSetClockDigital" class="chip-btn active" type="button">🔢 數位時鐘</button>
+            <button id="btnSetClockAnalog" class="chip-btn" type="button">🕒 類比時鐘</button>
+          </div>
+          <div id="clockFaceGrid" class="clock-face-grid is-digital"></div>
+
+          <div class="divider" style="margin: 12px 0;"></div>
+
+          <div class="s-section-title">夜間微光待機（同步顯示秒數、天氣與日曆）</div>
           <label class="check-row">
             <input id="setNightEnabled" type="checkbox" checked />
             <span>啟用夜間微光時鐘待機（自動降暗畫面並暫停 YouTube）</span>
           </label>
-          <div class="two-col" style="margin-top: 12px;">
+          <div class="two-col" style="margin-top: 8px;">
             <div>
               <label class="field-label" for="setNightStart">開始時間</label>
               <input id="setNightStart" class="text-input" type="time" value="23:00" />
@@ -611,7 +662,7 @@
               <input id="setNightEnd" class="text-input" type="time" value="06:30" />
             </div>
           </div>
-          <p class="s-hint" style="margin-top: 10px;">待機期間點擊螢幕任意處可暫時喚醒看板 5 分鐘，隔天到達結束時間會自動恢復完整畫面。</p>
+          <p class="s-hint" style="margin-top: 6px;">待機期間點擊螢幕任意處可暫時喚醒看板 5 分鐘，隔天到達結束時間會自動恢復完整畫面。</p>
         </div>
       </div>
 
@@ -623,7 +674,7 @@
     </div>
   </div>
 
-  <script src="./holidays-tw.js?v=20261225h"></script>
-  <script src="./app.js?v=20261225h"></script>
+  <script src="./holidays-tw.js?v=20261225i"></script>
+  <script src="./app.js?v=20261225i"></script>
 </body>
 </html>

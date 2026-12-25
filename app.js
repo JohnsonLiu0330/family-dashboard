@@ -20,6 +20,21 @@
     { id: 'kids', name: '親子兒歌精選',   type: 'playlist',     value: 'PLGCqH7DrUAe9EiXTdHIUymkqTEVqGMHuE' }
   ];
 
+  const MAX_YT_CHANNELS = 5;
+
+  const DIGITAL_FACES = [
+    { id: 'modern', name: '經典數位' },
+    { id: 'flip',   name: '翻頁時鐘' },
+    { id: 'led',    name: '復古夜光' }
+  ];
+
+  const ANALOG_FACES = [
+    { id: 'classic', name: '經典紳士' },
+    { id: 'minimal', name: '極簡現代' },
+    { id: 'railway', name: '瑞士車站' },
+    { id: 'pilot',   name: '飛行夜光' }
+  ];
+
   const DEFAULT_LAYOUT = {
     colLeftPct: 34,
     leftTopPct: 52,
@@ -37,6 +52,9 @@
     photoOrder: 'shuffle',      // 'shuffle' | 'sequential'
     favoritePhotos: [],         // 本機精選收藏（最多 300 筆）
     layoutVersion: 2,
+    clockMode: 'digital',       // 'digital' | 'analog'
+    digitalFace: 'modern',      // 'modern' | 'flip' | 'led'
+    analogFace: 'classic',      // 'classic' | 'minimal' | 'railway' | 'pilot'
     busMode: 'nearby',          // 'nearby' | 'watch'
     busNearbyFilter: '',        // 附近模式可選過濾公車號碼（逗號或空白分隔）
     busWatches: [],             // [{ id, type:'stop'|'route', stopId, stopName, routeId, routeName, destName, routeFilter }]
@@ -176,21 +194,28 @@
       }
       const validWatches = normalizeBusWatches(parsed.busWatches);
       const busMode = validWatches.length > 0 && parsed.busMode === 'watch' ? 'watch' : 'nearby';
+      const clockMode = parsed.clockMode === 'analog' ? 'analog' : 'digital';
+      const digitalFace = DIGITAL_FACES.some((f) => f.id === parsed.digitalFace) ? parsed.digitalFace : 'modern';
+      const analogFace = ANALOG_FACES.some((f) => f.id === parsed.analogFace) ? parsed.analogFace : 'classic';
+      const ytChannels = Array.isArray(parsed.ytChannels) && parsed.ytChannels.length
+        ? parsed.ytChannels.slice(0, MAX_YT_CHANNELS)
+        : structuredCloneSafe(DEFAULT_CHANNELS);
       return {
         ...structuredCloneSafe(DEFAULT_CONFIG),
         ...parsed,
         photoAlbumsText: migratedAlbums,
         favoritePhotos: validFavorites,
         layoutVersion: 2,
+        clockMode,
+        digitalFace,
+        analogFace,
         busMode,
         busNearbyFilter: String(parsed.busNearbyFilter || '').trim(),
         busWatches: validWatches,
         layout: normalizeLayout(rawLayout),
         loc1Fallback: { ...DEFAULT_CONFIG.loc1Fallback, ...(parsed.loc1Fallback || {}) },
         loc2: { ...DEFAULT_CONFIG.loc2, ...(parsed.loc2 || {}) },
-        ytChannels: Array.isArray(parsed.ytChannels) && parsed.ytChannels.length
-          ? parsed.ytChannels
-          : structuredCloneSafe(DEFAULT_CHANNELS)
+        ytChannels
       };
     } catch {
       return structuredCloneSafe(DEFAULT_CONFIG);
@@ -237,9 +262,179 @@
       .replace(/"/g, '&quot;');
   }
 
-  // ==================== CLOCK & LUNAR DATE ====================
+  // ==================== CLOCK, ANALOG FACES & LUNAR DATE ====================
   const WEEKDAYS_ZH = ['日', '一', '二', '三', '四', '五', '六'];
   let lastDateKeyRendered = '';
+
+  function buildAnalogClockSvg(faceId, isNight = false) {
+    const face = ANALOG_FACES.some((f) => f.id === faceId) ? faceId : 'classic';
+    const uid = `${face}_${isNight ? 'n' : 'd'}`;
+    let ticks = '';
+    let dialExtra = '';
+    let hands = '';
+    let dialBg = '';
+
+    if (face === 'minimal') {
+      dialBg = `
+        <circle cx="60" cy="60" r="57" fill="#10161f" stroke="rgba(148,163,184,0.28)" stroke-width="1.6"/>`;
+      [0, 90, 180, 270].forEach((deg) => {
+        ticks += `<line x1="60" y1="10" x2="60" y2="19" stroke="rgba(241,245,249,0.82)" stroke-width="2.4" stroke-linecap="round" transform="rotate(${deg} 60 60)"/>`;
+      });
+      hands = `
+        <g data-hand="hour"><line x1="60" y1="60" x2="60" y2="30" stroke="#f1f5f9" stroke-width="4" stroke-linecap="round"/></g>
+        <g data-hand="min"><line x1="60" y1="60" x2="60" y2="18" stroke="#e2e8f0" stroke-width="2.6" stroke-linecap="round"/></g>
+        <g data-hand="sec"><line x1="60" y1="72" x2="60" y2="13" stroke="#f87171" stroke-width="1.5" stroke-linecap="round"/></g>
+        <circle cx="60" cy="60" r="3.4" fill="#f87171"/>
+        <circle cx="60" cy="60" r="1.4" fill="#10161f"/>`;
+    } else if (face === 'railway') {
+      dialBg = `
+        <circle cx="60" cy="60" r="57" fill="#0d1117" stroke="#94a3b8" stroke-width="3.2"/>
+        <circle cx="60" cy="60" r="53.5" fill="none" stroke="rgba(255,255,255,0.12)" stroke-width="0.8"/>`;
+      for (let i = 0; i < 60; i++) {
+        const deg = i * 6;
+        if (i % 5 === 0) {
+          ticks += `<rect x="57.7" y="9" width="4.6" height="12.5" rx="0.8" fill="#f8fafc" transform="rotate(${deg} 60 60)"/>`;
+        } else {
+          ticks += `<rect x="59.2" y="9" width="1.6" height="4.8" fill="rgba(226,232,240,0.68)" transform="rotate(${deg} 60 60)"/>`;
+        }
+      }
+      hands = `
+        <g data-hand="hour"><rect x="56.8" y="29" width="6.4" height="39" rx="1" fill="#f8fafc"/></g>
+        <g data-hand="min"><rect x="57.6" y="15" width="4.8" height="53" rx="1" fill="#f8fafc"/></g>
+        <g data-hand="sec">
+          <line x1="60" y1="75" x2="60" y2="23" stroke="#ef4444" stroke-width="1.8"/>
+          <circle cx="60" cy="24" r="4.8" fill="#ef4444"/>
+        </g>
+        <circle cx="60" cy="60" r="2.6" fill="#ef4444"/>`;
+    } else if (face === 'pilot') {
+      dialBg = `
+        <circle cx="60" cy="60" r="57" fill="#0a1015" stroke="rgba(134,239,172,0.42)" stroke-width="2.2"/>
+        <circle cx="60" cy="60" r="53" fill="none" stroke="rgba(134,239,172,0.14)" stroke-width="1"/>`;
+      for (let i = 0; i < 60; i++) {
+        const deg = i * 6;
+        if (i === 0) continue;
+        if (i % 15 === 0) continue;
+        if (i % 5 === 0) {
+          ticks += `<rect x="58.4" y="10" width="3.2" height="9" rx="1" fill="#86efac" transform="rotate(${deg} 60 60)"/>`;
+        } else {
+          ticks += `<line x1="60" y1="10" x2="60" y2="14" stroke="rgba(226,232,240,0.52)" stroke-width="1.1" transform="rotate(${deg} 60 60)"/>`;
+        }
+      }
+      dialExtra = `
+        <polygon points="60,8 54,19 66,19" fill="#86efac"/>
+        <circle cx="50.5" cy="14" r="1.6" fill="#86efac"/>
+        <circle cx="69.5" cy="14" r="1.6" fill="#86efac"/>
+        <text x="97" y="64" text-anchor="middle" font-size="13" font-weight="700" fill="#e2e8f0">3</text>
+        <text x="60" y="103" text-anchor="middle" font-size="13" font-weight="700" fill="#e2e8f0">6</text>
+        <text x="23" y="64" text-anchor="middle" font-size="13" font-weight="700" fill="#e2e8f0">9</text>`;
+      hands = `
+        <g data-hand="hour"><polygon points="60,25 55.2,37 56.5,65 63.5,65 64.8,37" fill="#86efac" stroke="#0a1015" stroke-width="1"/></g>
+        <g data-hand="min"><polygon points="60,13 56.2,26 57.5,65 62.5,65 63.8,26" fill="#bbf7d0" stroke="#0a1015" stroke-width="0.9"/></g>
+        <g data-hand="sec">
+          <line x1="60" y1="74" x2="60" y2="14" stroke="#f5b041" stroke-width="1.4"/>
+          <circle cx="60" cy="21" r="2.2" fill="#86efac"/>
+        </g>
+        <circle cx="60" cy="60" r="3.4" fill="#0f172a" stroke="#86efac" stroke-width="1.5"/>`;
+    } else {
+      // classic
+      dialBg = `
+        <defs>
+          <radialGradient id="cg_${uid}" cx="50%" cy="35%" r="65%">
+            <stop offset="0%" stop-color="#1d2d44"/>
+            <stop offset="100%" stop-color="#0c1420"/>
+          </radialGradient>
+        </defs>
+        <circle cx="60" cy="60" r="57" fill="url(#cg_${uid})" stroke="#d49b3b" stroke-width="2.6"/>
+        <circle cx="60" cy="60" r="52.5" fill="none" stroke="rgba(245,176,65,0.28)" stroke-width="0.9"/>`;
+      for (let i = 0; i < 12; i++) {
+        const deg = i * 30;
+        if (i === 0) {
+          ticks += `<rect x="56.8" y="10" width="2.4" height="10" rx="0.8" fill="#fcd34d"/><rect x="60.8" y="10" width="2.4" height="10" rx="0.8" fill="#fcd34d"/>`;
+        } else if (i === 3) {
+          continue; // date window
+        } else {
+          ticks += `<rect x="58.7" y="10.5" width="2.6" height="8.5" rx="0.8" fill="#e2e8f0" transform="rotate(${deg} 60 60)"/>`;
+        }
+      }
+      dialExtra = `
+        <rect x="86" y="53" width="16" height="14" rx="2" fill="#0f172a" stroke="rgba(245,176,65,0.5)" stroke-width="1"/>
+        <text data-date-day="1" x="94" y="63.5" text-anchor="middle" font-size="9.5" font-weight="700" fill="#f8fafc">--</text>`;
+      hands = `
+        <g data-hand="hour"><polygon points="60,26 56.5,58 60,65 63.5,58" fill="#f1f5f9"/></g>
+        <g data-hand="min"><polygon points="60,14 57.4,58 60,66 62.6,58" fill="#e2e8f0"/></g>
+        <g data-hand="sec">
+          <line x1="60" y1="76" x2="60" y2="12" stroke="#f5b041" stroke-width="1.5" stroke-linecap="round"/>
+          <circle cx="60" cy="70" r="2.2" fill="#f5b041"/>
+        </g>
+        <circle cx="60" cy="60" r="3.4" fill="#d49b3b"/>
+        <circle cx="60" cy="60" r="1.4" fill="#0c1420"/>`;
+    }
+
+    return `<svg viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg">${dialBg}${ticks}${dialExtra}${hands}</svg>`;
+  }
+
+  function updateAnalogHands(mountEl, now) {
+    if (!mountEl || typeof mountEl.querySelector !== 'function') return;
+    const h = now.getHours() % 12;
+    const m = now.getMinutes();
+    const s = now.getSeconds();
+    const hourDeg = h * 30 + m * 0.5;
+    const minDeg = m * 6 + s * 0.1;
+    const secDeg = s * 6;
+
+    const hEl = mountEl.querySelector('[data-hand="hour"]');
+    const mEl = mountEl.querySelector('[data-hand="min"]');
+    const sEl = mountEl.querySelector('[data-hand="sec"]');
+    const dEl = mountEl.querySelector('[data-date-day]');
+    if (hEl && typeof hEl.setAttribute === 'function') hEl.setAttribute('transform', `rotate(${hourDeg} 60 60)`);
+    if (mEl && typeof mEl.setAttribute === 'function') mEl.setAttribute('transform', `rotate(${minDeg} 60 60)`);
+    if (sEl && typeof sEl.setAttribute === 'function') sEl.setAttribute('transform', `rotate(${secDeg} 60 60)`);
+    if (dEl) dEl.textContent = String(now.getDate());
+  }
+
+  function applyClockAppearance() {
+    const isAnalog = config.clockMode === 'analog';
+    const digView = $('clockDigitalView');
+    const anaView = $('clockAnalogView');
+    if (digView) digView.classList.toggle('hidden', isAnalog);
+    if (anaView) anaView.classList.toggle('hidden', !isAnalog);
+
+    const modeBtn = $('btnToggleClockMode');
+    if (modeBtn) {
+      modeBtn.textContent = isAnalog ? '🔢' : '🕒';
+      modeBtn.title = isAnalog ? '切換為數位時鐘' : '切換為類比時鐘';
+    }
+
+    const digitsEl = $('clockDigits');
+    if (digitsEl) {
+      DIGITAL_FACES.forEach((f) => digitsEl.classList.remove(`face-${f.id}`));
+      digitsEl.classList.add(`face-${config.digitalFace}`);
+    }
+    const digMeta = DIGITAL_FACES.find((f) => f.id === config.digitalFace) || DIGITAL_FACES[0];
+    if ($('btnCycleDigitalFace')) $('btnCycleDigitalFace').textContent = `${digMeta.name} ↻`;
+
+    const anaMeta = ANALOG_FACES.find((f) => f.id === config.analogFace) || ANALOG_FACES[0];
+    if ($('btnCycleAnalogFace')) $('btnCycleAnalogFace').textContent = `${anaMeta.name} ↻`;
+
+    const mainMount = $('clockAnalogMount');
+    if (mainMount) {
+      mainMount.innerHTML = buildAnalogClockSvg(config.analogFace, false);
+    }
+
+    const nightWrap = $('nightClockWrap');
+    const nightMount = $('nightAnalogMount');
+    if (nightWrap) nightWrap.classList.toggle('has-analog', isAnalog);
+    if (nightMount) {
+      nightMount.classList.toggle('hidden', !isAnalog);
+      if (isAnalog) {
+        nightMount.innerHTML = buildAnalogClockSvg(config.analogFace, true);
+      } else {
+        nightMount.innerHTML = '';
+      }
+    }
+
+    tickClock();
+  }
 
   function tickClock() {
     const now = new Date();
@@ -248,8 +443,14 @@
 
     $('clockHM').textContent = hm;
     $('clockSec').textContent = sec;
+    if ($('clockAnalogDigital')) $('clockAnalogDigital').textContent = `${hm}${sec}`;
     $('fsClock').textContent = hm;
-    $('nightClock').textContent = hm;
+    if ($('nightClockHM')) $('nightClockHM').textContent = hm;
+    if ($('nightClockSec')) $('nightClockSec').textContent = sec;
+    updateAnalogHands($('clockAnalogMount'), now);
+    if (config.clockMode === 'analog') {
+      updateAnalogHands($('nightAnalogMount'), now);
+    }
 
     const key = toDateKey(now);
     if (key !== lastDateKeyRendered) {
@@ -259,15 +460,23 @@
       const lunar = window.getLunarFull ? window.getLunarFull(now) : '';
       $('dateGregorian').textContent = greg;
       $('dateLunar').textContent = lunar;
+      if ($('dateGregorianAnalog')) $('dateGregorianAnalog').textContent = greg;
+      if ($('dateLunarAnalog')) $('dateLunarAnalog').textContent = lunar;
       $('nightDate').textContent = `${now.getMonth() + 1}月${now.getDate()}日（${wd}）${lunar ? ' · ' + lunar : ''}`;
 
       const hol = window.TW_HOLIDAYS && window.TW_HOLIDAYS[key];
       const badge = $('todayHolidayBadge');
+      const anaBadge = $('todayHolidayBadgeAnalog');
       if (hol) {
         badge.textContent = hol.name;
         badge.classList.remove('hidden');
+        if (anaBadge) {
+          anaBadge.textContent = hol.name;
+          anaBadge.classList.remove('hidden');
+        }
       } else {
         badge.classList.add('hidden');
+        if (anaBadge) anaBadge.classList.add('hidden');
       }
 
       // 跨日自動重繪月曆與夜間待機資訊
@@ -498,6 +707,10 @@
     if (/^UC[A-Za-z0-9_-]{22}$/.test(raw)) {
       return { type: 'live_channel', value: raw };
     }
+    // Direct playlist id (PL / UU / FL / RD / OLAK5uy_)
+    if (/^(PL|UU|FL|RD|OLAK5uy_)[A-Za-z0-9_-]{10,}$/.test(raw)) {
+      return { type: 'playlist', value: raw };
+    }
     try {
       const url = new URL(raw.startsWith('http') ? raw : 'https://' + raw);
       const list = url.searchParams.get('list');
@@ -512,6 +725,8 @@
         const seg = url.pathname.replace(/^\//, '').split('/')[0];
         if (seg) return { type: 'video', value: seg };
       }
+      const shortsMatch = url.pathname.match(/\/shorts\/([A-Za-z0-9_-]{11})/);
+      if (shortsMatch) return { type: 'video', value: shortsMatch[1] };
       const liveMatch = url.pathname.match(/\/live\/([A-Za-z0-9_-]{11})/);
       if (liveMatch) return { type: 'video', value: liveMatch[1] };
       const embedMatch = url.pathname.match(/\/embed\/([A-Za-z0-9_-]{11})/);
@@ -2427,6 +2642,10 @@
   let pendingLoc2 = { ...config.loc2 };
   let pendingChannels = [];
   let pendingBusWatches = [];
+  let editingYtIdx = -1;
+  let pendingClockMode = config.clockMode;
+  let pendingDigitalFace = config.digitalFace;
+  let pendingAnalogFace = config.analogFace;
 
   function setBusPickerStatus(msg) {
     const el = $('busPickerStatus');
@@ -2768,8 +2987,17 @@
     state.busRouteDrill = null;
     if ($('busRouteDirBar')) $('busRouteDirBar').classList.add('hidden');
 
-    pendingChannels = structuredCloneSafe(config.ytChannels);
+    pendingChannels = structuredCloneSafe(config.ytChannels).slice(0, MAX_YT_CHANNELS);
+    editingYtIdx = -1;
+    setYtEditorFeedback('');
+    if ($('inputYtChName')) $('inputYtChName').value = '';
+    if ($('inputYtChSource')) $('inputYtChSource').value = '';
     renderYtSettingsList();
+
+    pendingClockMode = config.clockMode;
+    pendingDigitalFace = config.digitalFace;
+    pendingAnalogFace = config.analogFace;
+    renderClockFacePicker();
 
     $('setNightEnabled').checked = !!config.nightEnabled;
     $('setNightStart').value = config.nightStart || '23:00';
@@ -2792,6 +3020,8 @@
     });
     if (tabName === 'bus') {
       switchBusPickerTab(state.busPickerTab || 'nearby');
+    } else if (tabName === 'night') {
+      renderClockFacePicker();
     }
   }
 
@@ -2848,27 +3078,183 @@
     }
   }
 
+  function setYtEditorFeedback(msg) {
+    const el = $('ytEditorFeedback');
+    if (!el) return;
+    if (!msg) {
+      el.textContent = '';
+      el.classList.add('hidden');
+    } else {
+      el.textContent = msg;
+      el.classList.remove('hidden');
+    }
+  }
+
+  function formatYtTypeLabel(type) {
+    if (type === 'live_channel') return '直播頻道';
+    if (type === 'playlist') return '播放清單';
+    return '影片';
+  }
+
+  function syncYtEditorUI() {
+    const badge = $('ytCountBadge');
+    if (badge) badge.textContent = `${pendingChannels.length} / ${MAX_YT_CHANNELS}`;
+
+    const heading = $('ytEditorHeading');
+    const submitBtn = $('btnYtEditorSubmit');
+    const cancelBtn = $('btnYtEditorCancel');
+    const atCap = pendingChannels.length >= MAX_YT_CHANNELS;
+
+    if (editingYtIdx >= 0 && editingYtIdx < pendingChannels.length) {
+      if (heading) heading.textContent = `修改第 ${editingYtIdx + 1} 個頻道`;
+      if (submitBtn) {
+        submitBtn.textContent = '✓ 儲存修改';
+        submitBtn.disabled = false;
+      }
+      if (cancelBtn) cancelBtn.classList.remove('hidden');
+    } else {
+      if (heading) heading.textContent = '新增快捷頻道';
+      if (submitBtn) {
+        submitBtn.textContent = atCap ? '已達 5 個上限' : '+ 新增頻道';
+        submitBtn.disabled = atCap;
+      }
+      if (cancelBtn) cancelBtn.classList.add('hidden');
+      if (atCap && $('ytEditorFeedback') && $('ytEditorFeedback').classList.contains('hidden')) {
+        setYtEditorFeedback('已達 5 個頻道上限；請點上方「修改」取代現有頻道，或先刪除一筆。');
+      }
+    }
+  }
+
   function renderYtSettingsList() {
     const ul = $('ytSettingsList');
     ul.innerHTML = pendingChannels.map((ch, idx) => `
       <li class="yt-setting-row">
         <div>
           <strong>${escapeHtml(ch.name)}</strong>
-          <div class="yt-setting-meta">${escapeHtml(ch.type)}: ${escapeHtml(ch.value)}</div>
+          <div class="yt-setting-meta">${escapeHtml(formatYtTypeLabel(ch.type))} · ${escapeHtml(ch.value)}</div>
         </div>
-        <button class="mini-pill" data-del-yt="${idx}" type="button">刪除</button>
+        <div class="yt-setting-actions">
+          <button class="mini-pill" data-edit-yt="${idx}" type="button">修改</button>
+          <button class="mini-pill" data-del-yt="${idx}" type="button" ${pendingChannels.length <= 1 ? 'disabled' : ''}>刪除</button>
+        </div>
       </li>
     `).join('');
+
+    ul.querySelectorAll('[data-edit-yt]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const idx = parseInt(btn.dataset.editYt, 10);
+        const ch = pendingChannels[idx];
+        if (!ch) return;
+        editingYtIdx = idx;
+        if ($('inputYtChName')) $('inputYtChName').value = ch.name || '';
+        if ($('inputYtChSource')) $('inputYtChSource').value = ch.value || '';
+        setYtEditorFeedback(`正在修改「${ch.name}」，可改名稱或貼上新 YouTube 網址／ID。`);
+        syncYtEditorUI();
+      });
+    });
 
     ul.querySelectorAll('[data-del-yt]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const idx = parseInt(btn.dataset.delYt, 10);
         if (pendingChannels.length > 1) {
           pendingChannels.splice(idx, 1);
+          if (editingYtIdx === idx) editingYtIdx = -1;
+          else if (editingYtIdx > idx) editingYtIdx--;
+          setYtEditorFeedback('');
           renderYtSettingsList();
         }
       });
     });
+
+    syncYtEditorUI();
+  }
+
+  function submitYtChannelEditor() {
+    const nameInput = $('inputYtChName');
+    const srcInput = $('inputYtChSource');
+    const name = nameInput ? nameInput.value.trim() : '';
+    const src = srcInput ? srcInput.value.trim() : '';
+    const parsed = parseYoutubeInput(src);
+
+    if (!parsed) {
+      setYtEditorFeedback('無法辨識這組 YouTube 網址或 ID，請貼上影片、播放清單或頻道連結。');
+      return false;
+    }
+
+    const finalName = name || (editingYtIdx >= 0 && pendingChannels[editingYtIdx] ? pendingChannels[editingYtIdx].name : '自訂頻道');
+    if (editingYtIdx >= 0 && editingYtIdx < pendingChannels.length) {
+      pendingChannels[editingYtIdx] = {
+        ...pendingChannels[editingYtIdx],
+        name: finalName,
+        ...parsed
+      };
+      editingYtIdx = -1;
+      if (nameInput) nameInput.value = '';
+      if (srcInput) srcInput.value = '';
+      setYtEditorFeedback(`已更新「${finalName}」，按右下角「儲存設定並更新」即套用。`);
+      renderYtSettingsList();
+      return true;
+    }
+
+    if (pendingChannels.length >= MAX_YT_CHANNELS) {
+      setYtEditorFeedback('已達 5 個頻道上限，請點上方「修改」取代現有頻道，或先刪除一筆。');
+      return false;
+    }
+
+    pendingChannels.push({
+      id: `ch_${Date.now()}`,
+      name: finalName,
+      ...parsed
+    });
+    if (nameInput) nameInput.value = '';
+    if (srcInput) srcInput.value = '';
+    setYtEditorFeedback(`已新增「${finalName}」，按右下角「儲存設定並更新」即套用。`);
+    renderYtSettingsList();
+    return true;
+  }
+
+  function renderClockFacePicker() {
+    const btnDig = $('btnSetClockDigital');
+    const btnAna = $('btnSetClockAnalog');
+    const grid = $('clockFaceGrid');
+    if (!grid) return;
+
+    const isAnalog = pendingClockMode === 'analog';
+    if (btnDig) btnDig.classList.toggle('active', !isAnalog);
+    if (btnAna) btnAna.classList.toggle('active', isAnalog);
+    grid.classList.toggle('is-digital', !isAnalog);
+
+    if (isAnalog) {
+      grid.innerHTML = ANALOG_FACES.map((f) => `
+        <button class="clock-face-card ${pendingAnalogFace === f.id ? 'active' : ''}" type="button" data-pick-aface="${f.id}">
+          <span class="clock-face-preview-svg">${buildAnalogClockSvg(f.id, false)}</span>
+          <span class="clock-face-name">${escapeHtml(f.name)}</span>
+        </button>
+      `).join('');
+      const sampleNow = new Date(2026, 11, 25, 10, 10, 32);
+      grid.querySelectorAll('.clock-face-preview-svg').forEach((wrap) => {
+        updateAnalogHands(wrap, sampleNow);
+      });
+      grid.querySelectorAll('[data-pick-aface]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          pendingAnalogFace = btn.dataset.pickAface;
+          renderClockFacePicker();
+        });
+      });
+    } else {
+      grid.innerHTML = DIGITAL_FACES.map((f) => `
+        <button class="clock-face-card ${pendingDigitalFace === f.id ? 'active' : ''}" type="button" data-pick-dface="${f.id}">
+          <span class="clock-face-preview-dig prev-${f.id}">10:10</span>
+          <span class="clock-face-name">${escapeHtml(f.name)}</span>
+        </button>
+      `).join('');
+      grid.querySelectorAll('[data-pick-dface]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          pendingDigitalFace = btn.dataset.pickDface;
+          renderClockFacePicker();
+        });
+      });
+    }
   }
 
   async function testGasConnection() {
@@ -2927,7 +3313,10 @@
     }
     state.busActiveWatchFilter = 'all';
     state.busActiveStopId = '';
-    config.ytChannels = pendingChannels.length ? pendingChannels : structuredCloneSafe(DEFAULT_CHANNELS);
+    config.clockMode = pendingClockMode === 'analog' ? 'analog' : 'digital';
+    config.digitalFace = DIGITAL_FACES.some((f) => f.id === pendingDigitalFace) ? pendingDigitalFace : 'modern';
+    config.analogFace = ANALOG_FACES.some((f) => f.id === pendingAnalogFace) ? pendingAnalogFace : 'classic';
+    config.ytChannels = (pendingChannels.length ? pendingChannels : structuredCloneSafe(DEFAULT_CHANNELS)).slice(0, MAX_YT_CHANNELS);
     config.nightEnabled = $('setNightEnabled').checked;
     config.nightStart = $('setNightStart').value || '23:00';
     config.nightEnd = $('setNightEnd').value || '06:30';
@@ -2950,7 +3339,11 @@
     $('btnPhotoShuffle').textContent = config.photoOrder === 'shuffle' ? '🔀 隨機' : '➡️ 依序';
 
     if (state.currentChannelIdx >= config.ytChannels.length) state.currentChannelIdx = 0;
+    applyClockAppearance();
     renderChannelBar();
+    if (state.mediaMode === 'youtube' && !state.nightActive) {
+      mountYoutubeIframe();
+    }
     rebuildPhotoQueue();
     renderBusWidget();
     checkNightStandbySchedule();
@@ -3174,6 +3567,9 @@
     $('btnAddAndPlayYt').addEventListener('click', () => {
       const parsed = parseYoutubeInput($('inputCustomYt').value);
       if (!parsed) return alert('無法辨識這組 YouTube 網址，請確認連結格式。');
+      if (config.ytChannels.length >= MAX_YT_CHANNELS) {
+        return alert('快捷頻道已達 5 個上限！請改用「立即播放」，或到左上角 ⚙️ 設定 →「YouTube」修改／刪除其中一個頻道。');
+      }
       const name = $('inputCustomYtLabel').value.trim() || '自訂頻道';
       config.ytChannels.push({ id: `ch_${Date.now()}`, name, ...parsed });
       saveConfig();
@@ -3428,8 +3824,75 @@
       });
     }
 
+    // Quick clock mode & watch face toggles
+    const toggleClockMode = () => {
+      config.clockMode = config.clockMode === 'analog' ? 'digital' : 'analog';
+      saveConfig();
+      applyClockAppearance();
+      showResizeToast(config.clockMode === 'analog' ? '已切換：類比時鐘' : '已切換：數位時鐘', 1300);
+    };
+    const cycleDigitalFace = () => {
+      const idx = DIGITAL_FACES.findIndex((f) => f.id === config.digitalFace);
+      const next = DIGITAL_FACES[(idx + 1) % DIGITAL_FACES.length];
+      config.digitalFace = next.id;
+      saveConfig();
+      applyClockAppearance();
+      showResizeToast(`數位錶面：${next.name}`, 1300);
+    };
+    const cycleAnalogFace = () => {
+      const idx = ANALOG_FACES.findIndex((f) => f.id === config.analogFace);
+      const next = ANALOG_FACES[(idx + 1) % ANALOG_FACES.length];
+      config.analogFace = next.id;
+      saveConfig();
+      applyClockAppearance();
+      showResizeToast(`類比錶面：${next.name}`, 1300);
+    };
+    if ($('btnToggleClockMode')) $('btnToggleClockMode').addEventListener('click', toggleClockMode);
+    if ($('btnCycleDigitalFace')) $('btnCycleDigitalFace').addEventListener('click', cycleDigitalFace);
+    if ($('clockDigits')) $('clockDigits').addEventListener('click', cycleDigitalFace);
+    if ($('btnCycleAnalogFace')) $('btnCycleAnalogFace').addEventListener('click', cycleAnalogFace);
+    if ($('clockAnalogMount')) $('clockAnalogMount').addEventListener('click', cycleAnalogFace);
+
+    // Settings clock mode picker buttons
+    if ($('btnSetClockDigital')) {
+      $('btnSetClockDigital').addEventListener('click', () => {
+        pendingClockMode = 'digital';
+        renderClockFacePicker();
+      });
+    }
+    if ($('btnSetClockAnalog')) {
+      $('btnSetClockAnalog').addEventListener('click', () => {
+        pendingClockMode = 'analog';
+        renderClockFacePicker();
+      });
+    }
+
+    // Settings YouTube channel editor buttons (max 5)
+    if ($('btnYtEditorSubmit')) $('btnYtEditorSubmit').addEventListener('click', submitYtChannelEditor);
+    if ($('btnYtEditorCancel')) {
+      $('btnYtEditorCancel').addEventListener('click', () => {
+        editingYtIdx = -1;
+        if ($('inputYtChName')) $('inputYtChName').value = '';
+        if ($('inputYtChSource')) $('inputYtChSource').value = '';
+        setYtEditorFeedback('');
+        syncYtEditorUI();
+      });
+    }
+    if ($('inputYtChSource')) {
+      $('inputYtChSource').addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          submitYtChannelEditor();
+        }
+      });
+    }
+
     $('btnResetYtChannels').addEventListener('click', () => {
-      pendingChannels = structuredCloneSafe(DEFAULT_CHANNELS);
+      pendingChannels = structuredCloneSafe(DEFAULT_CHANNELS).slice(0, MAX_YT_CHANNELS);
+      editingYtIdx = -1;
+      if ($('inputYtChName')) $('inputYtChName').value = '';
+      if ($('inputYtChSource')) $('inputYtChSource').value = '';
+      setYtEditorFeedback('已恢復預設 5 個頻道，按右下角「儲存設定並更新」即套用。');
       renderYtSettingsList();
     });
     document.querySelectorAll('.s-tab').forEach((btn) => {
@@ -3462,7 +3925,7 @@
     renderCalendar();
     renderUpcomingEvents();
     renderBusWidget();
-    tickClock();
+    applyClockAppearance();
     checkNightStandbySchedule();
     if (!state.nightActive) {
       mountYoutubeIframe();
