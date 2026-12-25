@@ -82,6 +82,11 @@
     fsLayerToggle: false,
     photoErrorCount: 0,
     fsControlsTimer: null,
+    photoPlayToken: 0,
+    photoActiveVideo: null,
+    photoVideoMuted: true,
+    photoVideoLoadTimer: null,
+    photoVideoEndTimer: null,
 
     // Night standby
     nightActive: false,
@@ -207,9 +212,10 @@
         badge.classList.add('hidden');
       }
 
-      // 跨日自動重繪月曆
+      // 跨日自動重繪月曆與夜間待機資訊
       renderCalendar();
       renderUpcomingEvents();
+      renderNightStandbyInfo();
     }
 
     updateFsMeta(now);
@@ -405,6 +411,8 @@
         <div class="fc-temps"><span class="low">${d.min}°</span> / ${d.max}°</div>
       </div>
     `).join('');
+
+    renderNightStandbyInfo();
   }
 
   // ==================== YOUTUBE PLAYER ====================
@@ -745,6 +753,7 @@
     $('photoPane').classList.toggle('hidden', isYt);
 
     if (isYt) {
+      stopAllAlbumVideos();
       mountYoutubeIframe();
     } else {
       closeYtSearchOverlay();
@@ -758,6 +767,163 @@
   }
 
   // ==================== FAMILY PHOTO ALBUM & FULLSCREEN FRAME ====================
+  function formatMediaDuration(sec) {
+    const total = Math.round(Number(sec) || 0);
+    if (total <= 0) return '';
+    const m = Math.floor(total / 60);
+    const s = total % 60;
+    return `${m}:${pad2(s)}`;
+  }
+
+  function syncPhotoMuteButtons() {
+    const hasVideo = !!state.photoActiveVideo;
+    const label = state.photoVideoMuted ? '🔇 靜音' : '🔊 有聲';
+    const inlineBtn = $('btnPhotoMute');
+    const fsBtn = $('btnFsMute');
+    if (inlineBtn) {
+      inlineBtn.classList.toggle('hidden', !hasVideo);
+      inlineBtn.classList.toggle('active', hasVideo && !state.photoVideoMuted);
+      inlineBtn.textContent = label;
+    }
+    if (fsBtn) {
+      fsBtn.classList.toggle('hidden', !hasVideo);
+      fsBtn.textContent = label;
+    }
+  }
+
+  function stopVideoElement(videoEl) {
+    if (!videoEl) return;
+    videoEl.onplaying = null;
+    videoEl.ontimeupdate = null;
+    videoEl.onended = null;
+    videoEl.onerror = null;
+    try {
+      videoEl.pause();
+      videoEl.removeAttribute('src');
+      videoEl.load();
+    } catch {}
+    videoEl.classList.add('hidden');
+  }
+
+  function stopAllAlbumVideos() {
+    clearTimeout(state.photoVideoLoadTimer);
+    clearTimeout(state.photoVideoEndTimer);
+    state.photoVideoLoadTimer = null;
+    state.photoVideoEndTimer = null;
+    stopVideoElement($('photoVideo'));
+    stopVideoElement($('fsPhotoVideo'));
+    state.photoActiveVideo = null;
+    syncPhotoMuteButtons();
+  }
+
+  function playAlbumVideoItem(item, token) {
+    const candidates = Array.isArray(item.videoUrls)
+      ? item.videoUrls.filter((u) => typeof u === 'string' && u.length > 0)
+      : [];
+    if (!candidates.length) return false;
+
+    const targetVideo = state.photoFullscreen ? $('fsPhotoVideo') : $('photoVideo');
+    const otherVideo = state.photoFullscreen ? $('photoVideo') : $('fsPhotoVideo');
+    if (!targetVideo) return false;
+    stopVideoElement(otherVideo);
+
+    state.photoActiveVideo = targetVideo;
+    syncPhotoMuteButtons();
+
+    const trySource = (idx) => {
+      if (token !== state.photoPlayToken) return;
+      if (idx >= candidates.length) {
+        // 所有影片串流來源皆失敗時，保留靜態封面並退回一般輪播計時
+        stopAllAlbumVideos();
+        state.photoElapsed = 0;
+        return;
+      }
+
+      clearTimeout(state.photoVideoLoadTimer);
+      targetVideo.onplaying = null;
+      targetVideo.ontimeupdate = null;
+      targetVideo.onended = null;
+      targetVideo.onerror = null;
+
+      targetVideo.playsInline = true;
+      targetVideo.setAttribute('playsinline', '');
+      targetVideo.setAttribute('webkit-playsinline', '');
+      targetVideo.muted = state.photoVideoMuted;
+      targetVideo.loop = false;
+      targetVideo.src = candidates[idx];
+
+      state.photoVideoLoadTimer = setTimeout(() => {
+        if (token !== state.photoPlayToken) return;
+        if (targetVideo.readyState < 3 && !targetVideo.paused) return;
+        if (targetVideo.readyState < 3) {
+          trySource(idx + 1);
+        }
+      }, 7000);
+
+      targetVideo.onplaying = () => {
+        if (token !== state.photoPlayToken) return;
+        clearTimeout(state.photoVideoLoadTimer);
+        state.photoErrorCount = 0;
+        targetVideo.classList.remove('hidden');
+        if (state.photoPaused) {
+          targetVideo.pause();
+        }
+      };
+
+      targetVideo.ontimeupdate = () => {
+        if (token !== state.photoPlayToken) return;
+        if (targetVideo.duration > 0 && Number.isFinite(targetVideo.duration)) {
+          const pct = Math.min(100, (targetVideo.currentTime / targetVideo.duration) * 100);
+          $('photoProgressBar').style.width = `${pct}%`;
+        }
+      };
+
+      targetVideo.onended = () => {
+        if (token !== state.photoPlayToken) return;
+        clearTimeout(state.photoVideoLoadTimer);
+        $('photoProgressBar').style.width = '100%';
+        const settleMs = item.mediaType === 'motion' ? 600 : 300;
+        state.photoVideoEndTimer = setTimeout(() => {
+          if (token !== state.photoPlayToken || state.photoPaused || state.nightActive) return;
+          if (state.photoQueue.length > 1) {
+            stepPhoto(1);
+          } else {
+            targetVideo.currentTime = 0;
+            targetVideo.play().catch(() => {});
+          }
+        }, settleMs);
+      };
+
+      targetVideo.onerror = () => {
+        if (token !== state.photoPlayToken) return;
+        clearTimeout(state.photoVideoLoadTimer);
+        trySource(idx + 1);
+      };
+
+      try {
+        targetVideo.load();
+        const playPromise = targetVideo.play();
+        if (playPromise && typeof playPromise.catch === 'function') {
+          playPromise.catch(() => {
+            if (token !== state.photoPlayToken) return;
+            // 若瀏覽器阻擋有聲自動播放，自動降回靜音再試一次
+            if (!state.photoVideoMuted) {
+              state.photoVideoMuted = true;
+              targetVideo.muted = true;
+              syncPhotoMuteButtons();
+              targetVideo.play().catch(() => trySource(idx + 1));
+            }
+          });
+        }
+      } catch {
+        trySource(idx + 1);
+      }
+    };
+
+    trySource(0);
+    return true;
+  }
+
   function rebuildPhotoQueue() {
     const indices = state.photos.map((_, i) => i);
     if (config.photoOrder === 'shuffle') {
@@ -781,6 +947,7 @@
   }
 
   function renderPhotoEmptyState() {
+    stopAllAlbumVideos();
     const empty = $('photoEmptyState');
     const cap = $('photoCaptionBar');
     $('photoCounter').textContent = '0 / 0';
@@ -789,6 +956,11 @@
   }
 
   function showCurrentPhoto(immediate = false) {
+    const token = ++state.photoPlayToken;
+    stopAllAlbumVideos();
+    $('photoProgressBar').style.width = '0%';
+    state.photoElapsed = 0;
+
     if (!state.photos.length) {
       renderPhotoEmptyState();
       return;
@@ -809,10 +981,30 @@
       return;
     }
 
-    const captionStr = photo.album || photo.title || 'Google 相簿';
+    const baseAlbum = photo.album || photo.title || 'Google 相簿';
+    const captionStr = photo.date ? `${baseAlbum} · ${photo.date}` : baseAlbum;
     $('photoCaptionText').textContent = captionStr;
     $('photoSourceTag').textContent = 'Google 相簿';
     $('fsCaption').textContent = captionStr;
+
+    const mediaBadge = $('photoMediaBadge');
+    const isPlayableMedia =
+      (photo.mediaType === 'video' || photo.mediaType === 'motion') &&
+      Array.isArray(photo.videoUrls) &&
+      photo.videoUrls.length > 0;
+
+    if (mediaBadge) {
+      if (photo.mediaType === 'video') {
+        const dur = formatMediaDuration(photo.durationSec);
+        mediaBadge.textContent = dur ? `🎬 影片 ${dur}` : '🎬 影片';
+        mediaBadge.classList.remove('hidden');
+      } else if (photo.mediaType === 'motion') {
+        mediaBadge.textContent = '✨ 原況照片';
+        mediaBadge.classList.remove('hidden');
+      } else {
+        mediaBadge.classList.add('hidden');
+      }
+    }
 
     applyPhotoToDualLayer(
       $('photoLayerA'),
@@ -829,6 +1021,10 @@
         src,
         immediate
       );
+    }
+
+    if (isPlayableMedia && !state.nightActive && (state.mediaMode === 'photos' || state.photoFullscreen)) {
+      playAlbumVideoItem(photo, token);
     }
 
     preloadNextPhoto();
@@ -852,6 +1048,7 @@
 
     fg.onerror = () => {
       console.warn('相片載入失敗，嘗試下一張：', src);
+      if (state.photoActiveVideo) return;
       if (state.photoQueue.length > 1 && state.photoErrorCount < Math.min(5, state.photoQueue.length)) {
         state.photoErrorCount++;
         stepPhoto(1);
@@ -885,9 +1082,13 @@
 
   function closeFullscreenPhotoFrame() {
     state.photoFullscreen = false;
+    stopVideoElement($('fsPhotoVideo'));
     $('photoFrameOverlay').classList.add('hidden');
     if (state.mediaMode === 'youtube' && !state.nightActive) {
+      stopAllAlbumVideos();
       mountYoutubeIframe();
+    } else if (state.mediaMode === 'photos' && !state.nightActive && state.photos.length) {
+      showCurrentPhoto(true);
     }
   }
 
@@ -903,6 +1104,8 @@
   function tickPhotoSlideshow(dtMs) {
     const active = (state.mediaMode === 'photos' || state.photoFullscreen) && !state.nightActive;
     if (!active || state.photoPaused || state.photoQueue.length < 2) return;
+    // 影片或原況照片播放中由 video ended 事件決定切換時機
+    if (state.photoActiveVideo) return;
 
     const durationMs = Math.max(5, config.photoInterval) * 1000;
     state.photoElapsed += dtMs;
@@ -1115,6 +1318,8 @@
         renderUpcomingEvents();
       });
     });
+
+    renderNightStandbyInfo();
   }
 
   function renderUpcomingEvents() {
@@ -1183,6 +1388,7 @@
         ? '未來 7 天無國定假日 · 點左上角 ⚙️ 連結「家庭」Google Calendar'
         : '這段期間目前沒有安排家庭行程';
       list.innerHTML = `<li class="event-empty">${hint}</li>`;
+      renderNightStandbyInfo();
       return;
     }
 
@@ -1197,6 +1403,7 @@
       rows.push(`<li class="event-empty" style="padding:4px 6px;font-size:11px;">尚未連結「家庭」Google Calendar · 點左上角 ⚙️ 設定</li>`);
     }
     list.innerHTML = rows.join('');
+    renderNightStandbyInfo();
   }
 
   // ==================== GAS PRIVATE BACKEND SYNC ====================
@@ -1248,15 +1455,22 @@
         await fetchNewsFallback();
       }
 
-      // 3. Family Photo Album
+      // 3. Family Photo Album（影片播放中不打斷，待下次自然輪換生效）
       if (Array.isArray(data.photos)) {
         const prevCount = state.photos.length;
+        const videoPlaying = !!(
+          state.photoActiveVideo &&
+          !state.photoActiveVideo.paused &&
+          !state.photoActiveVideo.ended
+        );
         state.photos = data.photos;
-        if (!state.photoQueue.length || prevCount !== data.photos.length) {
+        if (!state.photoQueue.length || (prevCount !== data.photos.length && !videoPlaying)) {
           rebuildPhotoQueue();
         }
         if (state.mediaMode === 'photos' || state.photoFullscreen) {
-          showCurrentPhoto(prevCount === 0);
+          if (prevCount === 0 || (prevCount !== data.photos.length && !videoPlaying)) {
+            showCurrentPhoto(prevCount === 0);
+          }
         } else {
           $('photoCounter').textContent = state.photos.length ? `1 / ${state.photos.length}` : '0 / 0';
         }
@@ -1303,10 +1517,148 @@
     return cur >= start && cur < end;
   }
 
+  function renderNightStandbyInfo() {
+    const overlay = $('nightOverlay');
+    if (!overlay) return;
+
+    const now = new Date();
+    const todayKey = toDateKey(now);
+
+    // 1. Holiday pill under night clock
+    const nightHolBadge = $('nightHolidayBadge');
+    const todayHol = window.TW_HOLIDAYS && window.TW_HOLIDAYS[todayKey];
+    if (nightHolBadge) {
+      if (todayHol) {
+        nightHolBadge.textContent = todayHol.name;
+        nightHolBadge.classList.remove('hidden');
+      } else {
+        nightHolBadge.classList.add('hidden');
+      }
+    }
+
+    // 2. Dual-location weather & 3-day forecast
+    const w0 = state.weatherData[0];
+    const w1 = state.weatherData[1];
+    $('nwLoc0').textContent = `📍 ${state.loc1.name}`;
+    $('nwLoc1Pill').textContent = `📌 ${config.loc2.name} ${w1 ? Math.round(w1.currentTemp) + '°' : '--°'}`;
+
+    if (w0) {
+      $('nwIcon').textContent = w0.icon;
+      $('nwTemp').textContent = `${Math.round(w0.currentTemp)}°`;
+      $('nwCond').textContent = w0.condText;
+      $('nwFeels').textContent = `體感 ${Math.round(w0.feelsLike)}°`;
+      $('nwRain').textContent = `${w0.rainNow}%`;
+      $('nwAqi').textContent = w0.aqi == null ? '--' : `${w0.aqi}`;
+      $('nightForecast').innerHTML = w0.daily.map((d) => `
+        <div class="night-fc-item">
+          <div class="night-fc-day">${escapeHtml(d.label)}</div>
+          <div class="night-fc-icon">${d.icon}</div>
+          <div class="night-fc-rain">💧 ${d.rain}%</div>
+          <div class="night-fc-temps"><span class="low">${d.min}°</span> / ${d.max}°</div>
+        </div>
+      `).join('');
+    } else {
+      $('nwIcon').textContent = '⛅';
+      $('nwTemp').textContent = '--°';
+      $('nwCond').textContent = '等待天氣更新';
+      $('nwFeels').textContent = '體感 --°';
+      $('nwRain').textContent = '--%';
+      $('nwAqi').textContent = '--';
+      $('nightForecast').innerHTML = ['今天', '明天', '後天'].map((label) => `
+        <div class="night-fc-item">
+          <div class="night-fc-day">${label}</div>
+          <div class="night-fc-icon">⛅</div>
+          <div class="night-fc-rain">--%</div>
+          <div class="night-fc-temps">--° / --°</div>
+        </div>
+      `).join('');
+    }
+
+    // 3. Mini monthly calendar (always current month)
+    const year = now.getFullYear();
+    const month = now.getMonth();
+    $('ncMonthTitle').textContent = `${year}年 ${month + 1}月`;
+
+    const firstDay = new Date(year, month, 1);
+    const startWeekday = firstDay.getDay();
+    const daysInMonth = new Date(year, month + 1, 0).getDate();
+    const prevMonthLastDate = new Date(year, month, 0).getDate();
+    const familyEventDays = new Set();
+    for (const ev of state.familyEvents) {
+      if (ev.dateKey) familyEventDays.add(ev.dateKey);
+    }
+
+    const totalCells = startWeekday + daysInMonth <= 35 ? 35 : 42;
+    let calHtml = '';
+    for (let i = 0; i < totalCells; i++) {
+      let cellDate;
+      let otherMonth = false;
+      if (i < startWeekday) {
+        cellDate = new Date(year, month - 1, prevMonthLastDate - startWeekday + i + 1);
+        otherMonth = true;
+      } else if (i >= startWeekday + daysInMonth) {
+        cellDate = new Date(year, month + 1, i - startWeekday - daysInMonth + 1);
+        otherMonth = true;
+      } else {
+        cellDate = new Date(year, month, i - startWeekday + 1);
+      }
+      const key = toDateKey(cellDate);
+      const dow = cellDate.getDay();
+      const hol = window.TW_HOLIDAYS && window.TW_HOLIDAYS[key];
+      const hasFamily = familyEventDays.has(key);
+      const classes = ['night-cal-cell'];
+      if (otherMonth) classes.push('other-month');
+      if (dow === 0) classes.push('sunday');
+      if (hol) classes.push('is-holiday');
+      if (key === todayKey) classes.push('today');
+      calHtml += `<div class="${classes.join(' ')}">${cellDate.getDate()}${hasFamily ? '<span class="night-cal-dot"></span>' : ''}</div>`;
+    }
+    $('nightCalGrid').innerHTML = calHtml;
+
+    // 4. Upcoming 7-day family schedule (up to 5 items)
+    const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const upcoming = [];
+    for (let offset = 0; offset < 7; offset++) {
+      const d = new Date(todayStart.getTime() + offset * 86400000);
+      const key = toDateKey(d);
+      const dayPrefix = offset === 0 ? '今天' : offset === 1 ? '明天' : `${d.getMonth() + 1}/${d.getDate()}(${WEEKDAYS_ZH[d.getDay()]})`;
+      const hol = window.TW_HOLIDAYS && window.TW_HOLIDAYS[key];
+      if (hol) {
+        upcoming.push({ type: 'holiday', when: dayPrefix, title: hol.name, sortKey: `${key}T00:00` });
+      }
+      for (const ev of state.familyEvents) {
+        if (ev.dateKey === key) {
+          upcoming.push({
+            type: 'family',
+            when: ev.allDay ? dayPrefix : `${dayPrefix} ${ev.timeText || ''}`.trim(),
+            title: ev.title,
+            sortKey: ev.startIso || `${key}T09:00`
+          });
+        }
+      }
+    }
+    upcoming.sort((a, b) => a.sortKey.localeCompare(b.sortKey));
+
+    const evList = $('nightEventsList');
+    if (!upcoming.length) {
+      evList.innerHTML = `<li class="night-event-empty">未來 7 天暫無家庭行程或假日</li>`;
+    } else {
+      evList.innerHTML = upcoming.slice(0, 5).map((item) => `
+        <li class="night-event-item">
+          <span class="night-dot ${item.type === 'holiday' ? 'holiday' : 'family'}"></span>
+          <span class="night-event-when">${escapeHtml(item.when)}</span>
+          <span class="night-event-title">${escapeHtml(item.title)}</span>
+        </li>
+      `).join('');
+    }
+  }
+
   function enterNightStandby() {
     if (state.nightActive) return;
     state.nightActive = true;
     unmountYoutubeIframe();
+    stopAllAlbumVideos();
+    renderNightStandbyInfo();
     $('nightHint').textContent = `夜間護眼待機中 · 將於 ${config.nightEnd} 自動恢復 · 點擊螢幕暫時喚醒`;
     $('nightOverlay').classList.remove('hidden');
   }
@@ -1317,6 +1669,8 @@
     $('nightOverlay').classList.add('hidden');
     if (state.mediaMode === 'youtube' && !state.photoFullscreen) {
       mountYoutubeIframe();
+    } else if ((state.mediaMode === 'photos' || state.photoFullscreen) && state.photos.length) {
+      showCurrentPhoto(true);
     }
   }
 
@@ -1338,8 +1692,8 @@
 
   function driftNightClock() {
     if (!state.nightActive) return;
-    const dx = Math.round((Math.random() - 0.5) * 56);
-    const dy = Math.round((Math.random() - 0.5) * 44);
+    const dx = Math.round((Math.random() - 0.5) * 40);
+    const dy = Math.round((Math.random() - 0.5) * 32);
     $('nightClockBox').style.transform = `translate(${dx}px, ${dy}px)`;
   }
 
@@ -1479,7 +1833,8 @@
       const json = await res.json();
       if (json.ok) {
         if (json.supportsYtSearch) {
-          out.textContent = `✅ 連線成功（GAS v${json.gasVersion || '2.4'} · 支援 YT 搜尋 · 日曆：${json.calendarName || '家庭'} · Google 相簿：${json.albumCount ?? 0} 本共 ${json.photoCount ?? 0} 張）`;
+          const vNote = json.videoCount > 0 ? `（含 ${json.videoCount} 部影片／原況）` : '';
+          out.textContent = `✅ 連線成功（GAS v${json.gasVersion || '2.5'} · 支援 YT 搜尋 · 日曆：${json.calendarName || '家庭'} · Google 相簿：${json.albumCount ?? 0} 本共 ${json.photoCount ?? 0} 張${vNote}）`;
         } else {
           out.textContent = `⚠️ 連線成功，但為舊版 GAS（尚未支援 YT 搜尋；日曆：${json.calendarName || '家庭'}），請貼上最新 Code.gs 並部署「新版本」`;
         }
@@ -1788,10 +2143,35 @@
       $('btnFsPause').textContent = state.photoPaused ? '▶ 繼續' : '⏸ 暫停';
     };
 
+    const syncPhotoVideoPauseState = () => {
+      const v = state.photoActiveVideo;
+      if (!v) return;
+      if (state.photoPaused) {
+        v.pause();
+      } else if (v.ended) {
+        stepPhoto(1);
+      } else {
+        v.play().catch(() => {});
+      }
+    };
+
+    const togglePhotoMute = () => {
+      state.photoVideoMuted = !state.photoVideoMuted;
+      if (state.photoActiveVideo) {
+        state.photoActiveVideo.muted = state.photoVideoMuted;
+        if (!state.photoVideoMuted && !state.photoPaused && state.photoActiveVideo.paused) {
+          state.photoActiveVideo.play().catch(() => {});
+        }
+      }
+      syncPhotoMuteButtons();
+    };
+
     $('btnPhotoPlayPause').addEventListener('click', () => {
       state.photoPaused = !state.photoPaused;
       syncPhotoPauseButtons();
+      syncPhotoVideoPauseState();
     });
+    $('btnPhotoMute').addEventListener('click', togglePhotoMute);
     $('btnPhotoShuffle').addEventListener('click', () => {
       config.photoOrder = config.photoOrder === 'shuffle' ? 'sequential' : 'shuffle';
       saveConfig();
@@ -1812,6 +2192,11 @@
     $('btnFsPause').addEventListener('click', () => {
       state.photoPaused = !state.photoPaused;
       syncPhotoPauseButtons();
+      syncPhotoVideoPauseState();
+      revealFsControlsTemporarily();
+    });
+    $('btnFsMute').addEventListener('click', () => {
+      togglePhotoMute();
       revealFsControlsTemporarily();
     });
     $('btnFsExit').addEventListener('click', closeFullscreenPhotoFrame);

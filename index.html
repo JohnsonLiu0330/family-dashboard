@@ -12,7 +12,7 @@
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/svg+xml" href="./icon.svg" />
   <link rel="apple-touch-icon" href="./icon.svg" />
-  <link rel="stylesheet" href="./styles.css?v=20261225d" />
+  <link rel="stylesheet" href="./styles.css?v=20261225f" />
 </head>
 <body>
   <div id="app" class="dashboard">
@@ -198,6 +198,7 @@
               <img class="photo-bg" alt="" aria-hidden="true" />
               <img class="photo-fg" alt="家庭相簿照片" />
             </div>
+            <video id="photoVideo" class="photo-video hidden" muted autoplay playsinline webkit-playsinline preload="auto"></video>
             <div id="photoEmptyState" class="photo-empty hidden">
               <div class="photo-empty-icon">🖼️</div>
               <div class="photo-empty-title">尚未連結家庭相簿</div>
@@ -206,7 +207,10 @@
             </div>
             <div id="photoCaptionBar" class="photo-caption hidden">
               <div id="photoCaptionText" class="photo-caption-text"></div>
-              <div id="photoSourceTag" class="photo-source-tag"></div>
+              <div class="photo-tag-group">
+                <span id="photoMediaBadge" class="photo-media-badge hidden"></span>
+                <div id="photoSourceTag" class="photo-source-tag"></div>
+              </div>
             </div>
           </div>
           <div class="photo-controls">
@@ -225,6 +229,7 @@
               <div id="photoProgressBar" class="photo-progress-fill"></div>
             </div>
             <div class="photo-meta-group">
+              <button id="btnPhotoMute" class="mini-pill hidden" type="button" title="切換影片靜音／開啟聲音">🔇 靜音</button>
               <button id="btnPhotoShuffle" class="mini-pill active" type="button" title="切換隨機或依序">🔀 隨機</button>
               <span id="photoIntervalLabel" class="mini-pill static">20秒</span>
             </div>
@@ -269,6 +274,7 @@
       <img class="photo-bg" alt="" aria-hidden="true" />
       <img class="photo-fg" alt="家庭照片" />
     </div>
+    <video id="fsPhotoVideo" class="photo-video hidden" muted autoplay playsinline webkit-playsinline preload="auto"></video>
     <div class="fs-hud-bottom">
       <div class="fs-clock-widget">
         <div id="fsClock" class="fs-clock">--:--</div>
@@ -280,15 +286,72 @@
       <button id="btnFsPrev" class="fs-btn" type="button">◀ 上一張</button>
       <button id="btnFsPause" class="fs-btn" type="button">⏸ 暫停</button>
       <button id="btnFsNext" class="fs-btn" type="button">下一張 ▶</button>
+      <button id="btnFsMute" class="fs-btn hidden" type="button">🔇 靜音</button>
       <button id="btnFsExit" class="fs-btn primary" type="button">✕ 返回看板</button>
     </div>
   </div>
 
-  <!-- ==================== NIGHT STANDBY DIM CLOCK OVERLAY ==================== -->
-  <div id="nightOverlay" class="night-overlay hidden" role="dialog" aria-label="夜間微光時鐘待機">
-    <div id="nightClockBox" class="night-clock-box">
-      <div id="nightClock" class="night-clock">23:00</div>
-      <div id="nightDate" class="night-date">12月25日（五） · 農曆十一月十七</div>
+  <!-- ==================== NIGHT STANDBY DIM DASHBOARD OVERLAY ==================== -->
+  <div id="nightOverlay" class="night-overlay hidden" role="dialog" aria-label="夜間微光待機">
+    <div id="nightClockBox" class="night-stage">
+      <div class="night-top">
+        <div id="nightClock" class="night-clock">23:00</div>
+        <div class="night-date-row">
+          <span id="nightDate" class="night-date">12月25日（五） · 農曆十一月十七</span>
+          <span id="nightHolidayBadge" class="night-holiday-pill hidden"></span>
+        </div>
+      </div>
+
+      <div class="night-info-grid">
+        <!-- NIGHT WEATHER PANEL -->
+        <section class="night-panel night-weather-panel" aria-label="夜間天氣">
+          <div class="night-panel-head">
+            <span id="nwLoc0" class="night-panel-title">📍 新北永和</span>
+            <span id="nwLoc1Pill" class="night-loc2-pill">📌 桃園龜山 --°</span>
+          </div>
+          <div class="night-weather-now">
+            <div class="nw-now-left">
+              <span id="nwIcon" class="nw-icon">⛅</span>
+              <span id="nwTemp" class="nw-temp">--°</span>
+              <div class="nw-desc">
+                <div id="nwCond" class="nw-cond">載入天氣中</div>
+                <div id="nwFeels" class="nw-feels">體感 --°</div>
+              </div>
+            </div>
+            <div class="nw-now-right">
+              <div class="nw-metric"><span class="nw-metric-label">降雨</span><span id="nwRain" class="nw-metric-val">--%</span></div>
+              <div class="nw-metric"><span class="nw-metric-label">AQI</span><span id="nwAqi" class="nw-metric-val">--</span></div>
+            </div>
+          </div>
+          <div id="nightForecast" class="night-forecast-grid"></div>
+        </section>
+
+        <!-- NIGHT CALENDAR & FAMILY EVENTS PANEL -->
+        <section class="night-panel night-calendar-panel" aria-label="夜間日曆與行程">
+          <div class="night-panel-head">
+            <span id="ncMonthTitle" class="night-panel-title">2026年 12月</span>
+            <span class="night-cal-legend">
+              <span class="night-legend-item"><i class="night-dot family"></i>家庭</span>
+              <span class="night-legend-item"><i class="night-dot holiday"></i>國定假日</span>
+            </span>
+          </div>
+          <div class="night-cal-body">
+            <div class="night-mini-cal">
+              <div class="night-cal-weekdays">
+                <span class="sun">日</span><span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span class="sat">六</span>
+              </div>
+              <div id="nightCalGrid" class="night-cal-grid"></div>
+            </div>
+            <div class="night-events-col">
+              <div class="night-events-head">近期家庭行程</div>
+              <ul id="nightEventsList" class="night-events-list">
+                <li class="night-event-empty">載入行程中…</li>
+              </ul>
+            </div>
+          </div>
+        </section>
+      </div>
+
       <div id="nightHint" class="night-hint">夜間護眼待機中 · 將於 06:30 自動恢復 · 點擊螢幕暫時喚醒</div>
     </div>
   </div>
@@ -360,7 +423,7 @@
   <div id="settingsModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
     <div class="modal-box settings-modal-box">
       <header class="modal-header">
-        <h3>看板設定 <span class="version-badge">v2.4</span></h3>
+        <h3>看板設定 <span class="version-badge">v2.5</span></h3>
         <button id="btnCloseSettings" class="modal-close" type="button">✕</button>
       </header>
 
@@ -470,7 +533,7 @@
     </div>
   </div>
 
-  <script src="./holidays-tw.js?v=20261225d"></script>
-  <script src="./app.js?v=20261225e"></script>
+  <script src="./holidays-tw.js?v=20261225f"></script>
+  <script src="./app.js?v=20261225f"></script>
 </body>
 </html>
