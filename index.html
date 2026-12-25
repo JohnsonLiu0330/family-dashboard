@@ -47,8 +47,20 @@
 
         <!-- STAGE: YOUTUBE VIEW -->
         <div id="youtubePane" class="media-stage">
+          <form id="ytSearchForm" class="yt-search-bar" autocomplete="off">
+            <input id="inputYtSearch" class="yt-search-input" type="search" placeholder="搜尋 YouTube 影片或貼上網址（如：巧虎、輕音樂、新聞）" aria-label="搜尋 YouTube 影片" />
+            <button id="btnYtSearchClear" class="yt-search-clear hidden" type="button" aria-label="清除">✕</button>
+            <button id="btnYtSearchSubmit" class="yt-search-btn" type="submit">🔍 搜尋</button>
+          </form>
           <div class="yt-frame-wrap">
             <div id="ytPlayerMount" class="yt-mount"></div>
+            <div id="ytSearchOverlay" class="yt-search-overlay hidden" aria-live="polite">
+              <div class="yt-search-overlay-head">
+                <span id="ytSearchStatus" class="yt-search-status">搜尋結果</span>
+                <button id="btnCloseYtSearch" class="mini-pill" type="button">✕ 關閉</button>
+              </div>
+              <div id="ytSearchResults" class="yt-search-results"></div>
+            </div>
             <button id="btnUnmute" class="unmute-pill hidden" type="button">
               <span>🔇</span> 點擊開啟聲音
             </button>

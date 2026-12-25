@@ -6,7 +6,8 @@
  *   1. 僅讀取你的 Google Calendar「家庭」日曆（不讀取個人主日曆）
  *   2. 抓取台灣即時新聞官方 RSS（中央社 CNA、公視 PTS、科技新報 TechNews）
  *   3. 直接讀取多本 Google 相簿共享連結（免搬移照片、無需檔案空間存取權限）
- *   4. 所有端點均須驗證 SECRET_TOKEN，確保個資絕不外洩至公開網頁
+ *   4. YouTube 關鍵字搜尋（若啟用 YouTube Data API v3 則走官方 API，未啟用自動備援網頁解析）
+ *   5. 所有端點均須驗證 SECRET_TOKEN，確保個資絕不外洩至公開網頁
  *
  * 部署後請將 Web App 網址 (/exec) 與下方的 SECRET_TOKEN 填入 iPad 看板右上角 ⚙️ 設定。
  * ============================================================================
@@ -82,6 +83,12 @@ function doGet(e) {
         photoCount: photos.length,
         serverTime: new Date().toISOString()
       });
+    }
+
+    if (action === 'ytsearch') {
+      const q = String(params.q || '').trim();
+      if (!q) return jsonResponse({ ok: true, query: '', items: [] });
+      return jsonResponse(searchYoutubeVideos(q));
     }
 
     // 預設 action === 'all'
@@ -373,3 +380,164 @@ function getGooglePhotosFromAlbums(albumUrls) {
 
   return photos;
 }
+
+// ==================== 4. YOUTUBE 關鍵字搜尋 ====================
+function searchYoutubeVideos(query) {
+  const q = String(query || '').trim().slice(0, 120);
+  if (!q) return { ok: true, query: '', source: 'none', items: [] };
+
+  const cache = CacheService.getScriptCache();
+  const cacheKey = makeCacheKey('yt_q_v1_', q.toLowerCase());
+  const cached = cache.get(cacheKey);
+  if (cached) {
+    try { return JSON.parse(cached); } catch (e) {}
+  }
+
+  let items = [];
+  let source = 'none';
+
+  // 第一層：若使用者已開啟 Apps Script 內建「YouTube Data API v3」進階服務，優先走官方 API
+  if (typeof YouTube !== 'undefined' && YouTube.Search && typeof YouTube.Search.list === 'function') {
+    try {
+      const apiRes = YouTube.Search.list('id,snippet', {
+        q: q,
+        type: 'video',
+        maxResults: 8,
+        regionCode: 'TW',
+        relevanceLanguage: 'zh-Hant',
+        videoEmbeddable: 'true',
+        safeSearch: 'moderate'
+      });
+      const apiItems = (apiRes && apiRes.items) || [];
+      for (let i = 0; i < apiItems.length; i++) {
+        const entry = apiItems[i];
+        const vid = entry && entry.id && entry.id.videoId;
+        const sn = (entry && entry.snippet) || {};
+        if (!vid) continue;
+        items.push({
+          videoId: vid,
+          title: cleanText(sn.title || ''),
+          channel: cleanText(sn.channelTitle || ''),
+          thumbnail: 'https://i.ytimg.com/vi/' + vid + '/mqdefault.jpg',
+          duration: '',
+          live: sn.liveBroadcastContent === 'live'
+        });
+      }
+      if (items.length) source = 'api';
+    } catch (apiErr) {
+      // 配額用盡或服務未完成設定時自動降級到第二層
+      items = [];
+    }
+  }
+
+  // 第二層：免額外設定備援（直接解析 YouTube 搜尋結果頁面 ytInitialData）
+  if (!items.length) {
+    items = fetchYoutubeSearchWeb(q);
+    if (items.length) source = 'web';
+  }
+
+  const payload = {
+    ok: true,
+    query: q,
+    source: source,
+    items: items
+  };
+
+  if (items.length) {
+    try {
+      cache.put(cacheKey, JSON.stringify(payload), 600);
+    } catch (e) {}
+  }
+
+  return payload;
+}
+
+function fetchYoutubeSearchWeb(q) {
+  try {
+    const searchUrl =
+      'https://www.youtube.com/results?search_query=' +
+      encodeURIComponent(q) +
+      '&hl=zh-TW&gl=TW';
+
+    const resp = UrlFetchApp.fetch(searchUrl, {
+      muteHttpExceptions: true,
+      followRedirects: true,
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15',
+        'Accept-Language': 'zh-TW,zh;q=0.9'
+      }
+    });
+    if (resp.getResponseCode() !== 200) return [];
+
+    const html = resp.getContentText('UTF-8');
+    const marker = 'var ytInitialData = ';
+    const markerIdx = html.indexOf(marker);
+    if (markerIdx === -1) return [];
+
+    const jsonStart = markerIdx + marker.length;
+    const jsonEnd = html.indexOf(';</script>', jsonStart);
+    if (jsonEnd === -1) return [];
+
+    const data = JSON.parse(html.slice(jsonStart, jsonEnd));
+    const items = [];
+    const seen = {};
+
+    function walk(node) {
+      if (!node || typeof node !== 'object' || items.length >= 8) return;
+      if (node.videoRenderer && node.videoRenderer.videoId) {
+        const v = node.videoRenderer;
+        const vid = String(v.videoId);
+        if (!seen[vid]) {
+          seen[vid] = true;
+          const title =
+            (v.title && v.title.runs && v.title.runs[0] && v.title.runs[0].text) ||
+            (v.title && v.title.simpleText) ||
+            '';
+          const channel =
+            (v.ownerText && v.ownerText.runs && v.ownerText.runs[0] && v.ownerText.runs[0].text) ||
+            '';
+          const duration = (v.lengthText && v.lengthText.simpleText) || '';
+          let isLive = !duration;
+          if (!isLive && Array.isArray(v.badges)) {
+            for (let b = 0; b < v.badges.length; b++) {
+              const label =
+                (v.badges[b] && v.badges[b].metadataBadgeRenderer && v.badges[b].metadataBadgeRenderer.label) || '';
+              if (/LIVE|直播/i.test(label)) {
+                isLive = true;
+                break;
+              }
+            }
+          }
+          if (title) {
+            items.push({
+              videoId: vid,
+              title: title,
+              channel: channel,
+              thumbnail: 'https://i.ytimg.com/vi/' + vid + '/mqdefault.jpg',
+              duration: isLive ? '' : duration,
+              live: isLive
+            });
+          }
+        }
+        return;
+      }
+
+      if (Array.isArray(node)) {
+        for (let i = 0; i < node.length && items.length < 8; i++) {
+          walk(node[i]);
+        }
+      } else {
+        const keys = Object.keys(node);
+        for (let k = 0; k < keys.length && items.length < 8; k++) {
+          walk(node[keys[k]]);
+        }
+      }
+    }
+
+    walk(data);
+    return items;
+  } catch (err) {
+    return [];
+  }
+}
+

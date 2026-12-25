@@ -447,10 +447,162 @@
         const idx = parseInt(btn.dataset.chIdx, 10);
         state.customChannel = null;
         state.currentChannelIdx = idx;
+        closeYtSearchOverlay();
         renderChannelBar();
         mountYoutubeIframe();
       });
     });
+  }
+
+  function closeYtSearchOverlay() {
+    const ov = $('ytSearchOverlay');
+    if (ov) ov.classList.add('hidden');
+  }
+
+  async function runYoutubeSearch(rawQuery) {
+    const q = String(rawQuery || '').trim();
+    if (!q) return;
+
+    const searchInput = $('inputYtSearch');
+    if (searchInput) searchInput.blur();
+
+    // 智慧偵測：貼上 YouTube 網址或頻道 ID 時直接播放，免經後端
+    const looksLikeUrlOrChannel = /^https?:\/\/|youtu\.be|youtube\.com|^UC[A-Za-z0-9_-]{22}$/i.test(q);
+    if (looksLikeUrlOrChannel) {
+      const parsed = parseYoutubeInput(q);
+      if (parsed) {
+        state.customChannel = { id: 'custom', name: '搜尋連結', ...parsed };
+        closeYtSearchOverlay();
+        renderChannelBar();
+        mountYoutubeIframe();
+        return;
+      }
+    }
+
+    const overlay = $('ytSearchOverlay');
+    const statusEl = $('ytSearchStatus');
+    const resultsEl = $('ytSearchResults');
+    const ytExternalUrl = `https://www.youtube.com/results?search_query=${encodeURIComponent(q)}`;
+
+    overlay.classList.remove('hidden');
+    statusEl.textContent = `搜尋「${q}」…`;
+
+    if (!config.gasUrl) {
+      resultsEl.innerHTML = `
+        <div class="yt-search-empty">
+          <div>尚未設定 GAS 連線，設定後即可在看板內直接搜尋並點播 YouTube 影片。</div>
+          <div class="yt-search-empty-actions">
+            <button id="btnYtSearchGoGas" class="chip-btn accent" type="button">⚙️ 前往設定 GAS</button>
+            <a class="chip-btn" href="${ytExternalUrl}" target="_blank" rel="noopener noreferrer">在 YouTube 開啟搜尋 ↗</a>
+          </div>
+        </div>
+      `;
+      const goGasBtn = $('btnYtSearchGoGas');
+      if (goGasBtn) {
+        goGasBtn.addEventListener('click', () => {
+          closeYtSearchOverlay();
+          openSettingsModal('gas');
+        });
+      }
+      return;
+    }
+
+    resultsEl.innerHTML = `<div class="yt-search-empty"><div>正在搜尋 YouTube 影片…</div></div>`;
+
+    try {
+      const params = new URLSearchParams({
+        action: 'ytsearch',
+        token: config.gasToken || '',
+        q
+      });
+      const res = await fetch(`${config.gasUrl}?${params.toString()}`);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      if (data.error) throw new Error(data.error);
+
+      const items = Array.isArray(data.items) ? data.items : [];
+      if (!items.length) {
+        statusEl.textContent = `搜尋「${q}」· 無結果`;
+        resultsEl.innerHTML = `
+          <div class="yt-search-empty">
+            <div>找不到符合「${escapeHtml(q)}」的影片，可換個關鍵字或直接開啟 YouTube 搜尋。</div>
+            <div class="yt-search-empty-actions">
+              <a class="chip-btn accent" href="${ytExternalUrl}" target="_blank" rel="noopener noreferrer">在 YouTube 開啟搜尋 ↗</a>
+            </div>
+          </div>
+        `;
+        return;
+      }
+
+      statusEl.textContent = `搜尋「${q}」· 共 ${items.length} 部影片`;
+      resultsEl.innerHTML = items.map((item, idx) => {
+        const thumb = item.thumbnail || `https://i.ytimg.com/vi/${encodeURIComponent(item.videoId)}/mqdefault.jpg`;
+        const badgeHtml = item.live
+          ? `<span class="yt-res-badge live">LIVE</span>`
+          : (item.duration ? `<span class="yt-res-badge">${escapeHtml(item.duration)}</span>` : '');
+        return `
+          <div class="yt-res-card" data-yt-res-idx="${idx}" role="button" tabindex="0">
+            <div class="yt-res-thumb-wrap">
+              <img class="yt-res-thumb" src="${escapeHtml(thumb)}" alt="" loading="lazy" />
+              ${badgeHtml}
+            </div>
+            <div class="yt-res-info">
+              <div class="yt-res-title">${escapeHtml(item.title)}</div>
+              <div class="yt-res-ch">${escapeHtml(item.channel || 'YouTube')}</div>
+            </div>
+            <button class="mini-pill" data-yt-pin-idx="${idx}" type="button" title="加入快捷列並播放">＋釘選</button>
+          </div>
+        `;
+      }).join('');
+
+      resultsEl.querySelectorAll('.yt-res-card').forEach((card) => {
+        card.addEventListener('click', () => {
+          const item = items[parseInt(card.dataset.ytResIdx, 10)];
+          if (!item || !item.videoId) return;
+          const shortTitle = (item.title || '搜尋影片').slice(0, 14);
+          state.customChannel = {
+            id: `search_${item.videoId}`,
+            name: shortTitle,
+            type: 'video',
+            value: item.videoId
+          };
+          closeYtSearchOverlay();
+          renderChannelBar();
+          mountYoutubeIframe();
+        });
+      });
+
+      resultsEl.querySelectorAll('[data-yt-pin-idx]').forEach((pinBtn) => {
+        pinBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const item = items[parseInt(pinBtn.dataset.ytPinIdx, 10)];
+          if (!item || !item.videoId) return;
+          const shortTitle = (item.title || '精選影片').slice(0, 12);
+          config.ytChannels.push({
+            id: `ch_${Date.now()}`,
+            name: shortTitle,
+            type: 'video',
+            value: item.videoId
+          });
+          saveConfig();
+          state.customChannel = null;
+          state.currentChannelIdx = config.ytChannels.length - 1;
+          closeYtSearchOverlay();
+          renderChannelBar();
+          mountYoutubeIframe();
+        });
+      });
+    } catch (err) {
+      statusEl.textContent = `搜尋失敗`;
+      resultsEl.innerHTML = `
+        <div class="yt-search-empty">
+          <div>搜尋暫時無法使用：${escapeHtml(err && err.message ? err.message : '網路錯誤')}</div>
+          <div class="yt-search-empty-actions">
+            <a class="chip-btn accent" href="${ytExternalUrl}" target="_blank" rel="noopener noreferrer">在 YouTube 開啟搜尋 ↗</a>
+          </div>
+        </div>
+      `;
+    }
   }
 
   function getActiveChannel() {
@@ -530,6 +682,7 @@
     if (isYt) {
       mountYoutubeIframe();
     } else {
+      closeYtSearchOverlay();
       unmountYoutubeIframe();
       if (state.photos.length) {
         showCurrentPhoto(true);
@@ -1319,6 +1472,7 @@
     $('btnTheaterUnmute').addEventListener('click', unmuteYoutube);
     $('btnTheater').addEventListener('click', () => {
       state.theaterMode = true;
+      closeYtSearchOverlay();
       $('mediaCard').classList.add('theater-mode');
       $('ytTheaterCloseBar').classList.remove('hidden');
       updateUnmuteUI();
@@ -1329,6 +1483,21 @@
       $('ytTheaterCloseBar').classList.add('hidden');
       updateUnmuteUI();
     });
+
+    // YouTube search bar
+    $('ytSearchForm').addEventListener('submit', (e) => {
+      e.preventDefault();
+      runYoutubeSearch($('inputYtSearch').value);
+    });
+    $('inputYtSearch').addEventListener('input', () => {
+      $('btnYtSearchClear').classList.toggle('hidden', !$('inputYtSearch').value);
+    });
+    $('btnYtSearchClear').addEventListener('click', () => {
+      $('inputYtSearch').value = '';
+      $('btnYtSearchClear').classList.add('hidden');
+      closeYtSearchOverlay();
+    });
+    $('btnCloseYtSearch').addEventListener('click', closeYtSearchOverlay);
 
     // Custom YouTube URL modal
     $('btnCustomUrl').addEventListener('click', () => {
