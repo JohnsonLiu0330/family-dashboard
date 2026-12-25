@@ -1,0 +1,429 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="referrer" content="strict-origin-when-cross-origin" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="家庭看板" />
+  <meta name="theme-color" content="#0b0f14" />
+  <title>家庭數位看板</title>
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+  <link rel="apple-touch-icon" href="./icon.svg" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div id="app" class="dashboard">
+    <!-- ==================== LEFT COLUMN (55%): HERO MEDIA + LIVE NEWS ==================== -->
+    <section class="col-left">
+      <!-- HERO MEDIA CARD: YOUTUBE <-> FAMILY PHOTO ALBUM -->
+      <article id="mediaCard" class="card media-card">
+        <header class="card-header media-header">
+          <div class="mode-switch" role="tablist" aria-label="主視覺模式">
+            <button id="tabYoutube" class="mode-btn active" role="tab" aria-selected="true" type="button">
+              <span class="icon-dot yt-dot"></span>YouTube
+            </button>
+            <button id="tabPhotos" class="mode-btn" role="tab" aria-selected="false" type="button">
+              <span class="icon-dot photo-dot"></span>家庭相簿
+            </button>
+          </div>
+
+          <div class="media-actions">
+            <!-- YouTube mode actions -->
+            <div id="ytHeaderActions" class="action-group">
+              <button id="btnCustomUrl" class="chip-btn" type="button" title="貼上任意 YouTube 連結">＋ 貼網址</button>
+              <button id="btnTheater" class="chip-btn" type="button" title="劇院放大模式">⤢ 放大</button>
+            </div>
+            <!-- Photo mode actions -->
+            <div id="photoHeaderActions" class="action-group hidden">
+              <span id="photoCounter" class="meta-pill">0 / 0</span>
+              <button id="btnPhotoFullscreen" class="chip-btn accent" type="button" title="全螢幕數位相框">⛶ 全螢幕相框</button>
+            </div>
+          </div>
+        </header>
+
+        <!-- STAGE: YOUTUBE VIEW -->
+        <div id="youtubePane" class="media-stage">
+          <div class="yt-frame-wrap">
+            <div id="ytPlayerMount" class="yt-mount"></div>
+            <button id="btnUnmute" class="unmute-pill hidden" type="button">
+              <span>🔇</span> 點擊開啟聲音
+            </button>
+            <div id="ytTheaterCloseBar" class="theater-bar hidden">
+              <span id="ytTheaterTitle" class="theater-title">YouTube 劇院模式</span>
+              <div class="theater-bar-actions">
+                <button id="btnTheaterUnmute" class="chip-btn accent hidden" type="button">🔊 開啟聲音</button>
+                <button id="btnExitTheater" class="chip-btn" type="button">✕ 返回看板</button>
+              </div>
+            </div>
+          </div>
+          <div id="ytChannelBar" class="channel-bar" aria-label="常用頻道快捷列"></div>
+        </div>
+
+        <!-- STAGE: FAMILY PHOTO ALBUM VIEW -->
+        <div id="photoPane" class="media-stage hidden">
+          <div id="photoStage" class="photo-stage">
+            <div id="photoLayerA" class="photo-layer active">
+              <img class="photo-bg" alt="" aria-hidden="true" />
+              <img class="photo-fg" alt="家庭相簿照片" />
+            </div>
+            <div id="photoLayerB" class="photo-layer">
+              <img class="photo-bg" alt="" aria-hidden="true" />
+              <img class="photo-fg" alt="家庭相簿照片" />
+            </div>
+            <div id="photoEmptyState" class="photo-empty hidden">
+              <div class="photo-empty-icon">🖼️</div>
+              <div class="photo-empty-title">尚未連結家庭相簿</div>
+              <div class="photo-empty-desc">點右上角 ⚙️ 設定貼上 GAS API 與資料夾，即可自動輪播家庭回憶照片</div>
+              <button id="btnPhotoOpenSettings" class="chip-btn accent" type="button">前往設定連結</button>
+            </div>
+            <div id="photoCaptionBar" class="photo-caption hidden">
+              <div id="photoCaptionText" class="photo-caption-text"></div>
+              <div id="photoSourceTag" class="photo-source-tag"></div>
+            </div>
+          </div>
+          <div class="photo-controls">
+            <div class="photo-nav-group">
+              <button id="btnPhotoPrev" class="icon-ctrl" type="button" aria-label="上一張">◀</button>
+              <button id="btnPhotoPlayPause" class="icon-ctrl" type="button" aria-label="暫停或繼續">⏸</button>
+              <button id="btnPhotoNext" class="icon-ctrl" type="button" aria-label="下一張">▶</button>
+            </div>
+            <div class="photo-progress-track">
+              <div id="photoProgressBar" class="photo-progress-fill"></div>
+            </div>
+            <div class="photo-meta-group">
+              <button id="btnPhotoShuffle" class="mini-pill active" type="button" title="切換隨機或依序">🔀 隨機</button>
+              <span id="photoIntervalLabel" class="mini-pill static">20秒</span>
+            </div>
+          </div>
+        </div>
+      </article>
+
+      <!-- LIVE NEWS CARD -->
+      <article class="card news-card">
+        <header class="card-header news-header">
+          <div class="news-title-group">
+            <h2 class="card-title">即時新聞重點</h2>
+            <div class="news-tabs" role="tablist">
+              <button id="newsTabTaiwan" class="news-tab active" type="button">台灣焦點</button>
+              <button id="newsTabIntl" class="news-tab" type="button">國際／財經科技</button>
+            </div>
+          </div>
+          <div class="news-status-group">
+            <button id="btnNewsPause" class="mini-pill" type="button" title="暫停或恢復 15 秒自動輪播">輪播中</button>
+            <div class="rotate-track" title="自動切換分類倒數">
+              <div id="newsRotateBar" class="rotate-fill"></div>
+            </div>
+          </div>
+        </header>
+        <ul id="newsList" class="news-list" aria-live="polite">
+          <li class="news-skeleton">正在載入最新新聞重點…</li>
+        </ul>
+      </article>
+    </section>
+
+    <!-- ==================== RIGHT COLUMN (45%): CLOCK + WEATHER + CALENDAR ==================== -->
+    <section class="col-right">
+      <!-- CLOCK & DUAL-LOCATION 3-DAY WEATHER CARD -->
+      <article class="card clock-weather-card">
+        <div class="clock-top-bar">
+          <div class="sync-status">
+            <span id="syncDot" class="sync-dot"></span>
+            <span id="syncText">準備更新…</span>
+          </div>
+          <div class="utility-btns">
+            <button id="btnRefreshNow" class="util-btn" type="button" title="立即更新全部資料">↻</button>
+            <button id="btnNightNow" class="util-btn" type="button" title="立即進入夜間微光時鐘">🌙</button>
+            <button id="btnSettings" class="util-btn" type="button" title="看板設定">⚙️</button>
+          </div>
+        </div>
+
+        <div class="clock-block">
+          <div class="clock-digits" aria-label="目前時間">
+            <span id="clockHM" class="clock-hm">--:--</span><span id="clockSec" class="clock-sec">:00</span>
+          </div>
+          <div class="clock-date-row">
+            <span id="dateGregorian" class="date-main">----年--月--日</span>
+            <span class="date-sep">·</span>
+            <span id="dateLunar" class="date-lunar">農曆--</span>
+            <span id="todayHolidayBadge" class="holiday-pill hidden"></span>
+          </div>
+        </div>
+
+        <div class="divider"></div>
+
+        <!-- WEATHER SECTION -->
+        <div class="weather-block">
+          <div class="loc-pills">
+            <button id="locPill0" class="loc-pill active" type="button">
+              <span class="loc-pin">📍</span>
+              <span id="locName0" class="loc-name">定位中…</span>
+              <span id="locTemp0" class="loc-temp">--°</span>
+            </button>
+            <button id="locPill1" class="loc-pill" type="button">
+              <span class="loc-pin">📌</span>
+              <span id="locName1" class="loc-name">桃園龜山</span>
+              <span id="locTemp1" class="loc-temp">--°</span>
+            </button>
+          </div>
+
+          <div class="weather-current-row">
+            <div class="weather-now-left">
+              <span id="wIcon" class="w-icon">⛅</span>
+              <span id="wTemp" class="w-temp">--°</span>
+              <div class="w-desc-col">
+                <div id="wCond" class="w-cond">載入天氣中</div>
+                <div id="wFeels" class="w-feels">體感 --°</div>
+              </div>
+            </div>
+            <div class="weather-now-right">
+              <div class="w-metric">
+                <span class="w-metric-label">降雨</span>
+                <span id="wRainNow" class="w-metric-val">--%</span>
+              </div>
+              <div class="w-metric">
+                <span class="w-metric-label">AQI</span>
+                <span id="wAqi" class="aqi-badge">--</span>
+              </div>
+            </div>
+          </div>
+
+          <div id="weatherForecast" class="forecast-grid">
+            <div class="forecast-item"><div class="fc-day">今天</div><div class="fc-icon">⛅</div><div class="fc-rain">--%</div><div class="fc-temps">--° / --°</div></div>
+            <div class="forecast-item"><div class="fc-day">明天</div><div class="fc-icon">⛅</div><div class="fc-rain">--%</div><div class="fc-temps">--° / --°</div></div>
+            <div class="forecast-item"><div class="fc-day">後天</div><div class="fc-icon">⛅</div><div class="fc-rain">--%</div><div class="fc-temps">--° / --°</div></div>
+          </div>
+        </div>
+      </article>
+
+      <!-- MONTHLY CALENDAR + 7-DAY FAMILY SCHEDULE CARD -->
+      <article class="card calendar-card">
+        <header class="card-header cal-header">
+          <div class="cal-month-nav">
+            <button id="btnPrevMonth" class="cal-nav-btn" type="button" aria-label="上個月">‹</button>
+            <h2 id="calMonthTitle" class="cal-month-title">2026年 12月</h2>
+            <button id="btnNextMonth" class="cal-nav-btn" type="button" aria-label="下個月">›</button>
+            <button id="btnTodayMonth" class="mini-pill" type="button">今天</button>
+          </div>
+          <div class="cal-legend">
+            <span class="legend-item"><i class="dot family"></i>家庭</span>
+            <span class="legend-item"><i class="dot holiday"></i>國定假日</span>
+          </div>
+        </header>
+
+        <div class="cal-weekdays">
+          <span class="sun">日</span><span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span class="sat">六</span>
+        </div>
+        <div id="calGrid" class="cal-grid"></div>
+
+        <div class="divider cal-divider"></div>
+
+        <div class="events-section">
+          <div class="events-header">
+            <span id="eventsHeading" class="events-heading">未來 7 天家庭行程</span>
+            <button id="btnResetDayFilter" class="mini-pill hidden" type="button">顯示全部 7 天</button>
+          </div>
+          <ul id="eventsList" class="events-list">
+            <li class="event-empty">正在整理近期行程…</li>
+          </ul>
+        </div>
+      </article>
+    </section>
+  </div>
+
+  <!-- ==================== FULLSCREEN DIGITAL PHOTO FRAME OVERLAY ==================== -->
+  <div id="photoFrameOverlay" class="photo-frame-overlay hidden" role="dialog" aria-label="全螢幕數位相框">
+    <div id="fsPhotoLayerA" class="photo-layer active">
+      <img class="photo-bg" alt="" aria-hidden="true" />
+      <img class="photo-fg" alt="家庭照片" />
+    </div>
+    <div id="fsPhotoLayerB" class="photo-layer">
+      <img class="photo-bg" alt="" aria-hidden="true" />
+      <img class="photo-fg" alt="家庭照片" />
+    </div>
+    <div class="fs-hud-bottom">
+      <div class="fs-clock-widget">
+        <div id="fsClock" class="fs-clock">--:--</div>
+        <div id="fsDateWeather" class="fs-meta">---- · --°</div>
+      </div>
+      <div id="fsCaption" class="fs-caption"></div>
+    </div>
+    <div id="fsTopControls" class="fs-top-controls">
+      <button id="btnFsPrev" class="fs-btn" type="button">◀ 上一張</button>
+      <button id="btnFsPause" class="fs-btn" type="button">⏸ 暫停</button>
+      <button id="btnFsNext" class="fs-btn" type="button">下一張 ▶</button>
+      <button id="btnFsExit" class="fs-btn primary" type="button">✕ 返回看板</button>
+    </div>
+  </div>
+
+  <!-- ==================== NIGHT STANDBY DIM CLOCK OVERLAY ==================== -->
+  <div id="nightOverlay" class="night-overlay hidden" role="dialog" aria-label="夜間微光時鐘待機">
+    <div id="nightClockBox" class="night-clock-box">
+      <div id="nightClock" class="night-clock">23:00</div>
+      <div id="nightDate" class="night-date">12月25日（五） · 農曆十一月十七</div>
+      <div id="nightHint" class="night-hint">夜間護眼待機中 · 將於 06:30 自動恢復 · 點擊螢幕暫時喚醒</div>
+    </div>
+  </div>
+
+  <!-- ==================== NEWS SUMMARY MODAL ==================== -->
+  <div id="newsModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-box news-modal-box">
+      <header class="modal-header">
+        <div>
+          <span id="nmSource" class="news-src-badge">中央社</span>
+          <span id="nmTime" class="nm-time"></span>
+        </div>
+        <button id="btnCloseNewsModal" class="modal-close" type="button" aria-label="關閉">✕</button>
+      </header>
+      <h3 id="nmTitle" class="nm-title"></h3>
+      <p id="nmSummary" class="nm-summary"></p>
+      <footer class="modal-footer">
+        <a id="nmLink" class="chip-btn accent" href="#" target="_blank" rel="noopener noreferrer">在 Safari 開啟原文 ↗</a>
+        <button id="btnCloseNewsModal2" class="chip-btn" type="button">關閉並繼續輪播</button>
+      </footer>
+    </div>
+  </div>
+
+  <!-- ==================== CUSTOM YOUTUBE URL MODAL ==================== -->
+  <div id="customUrlModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-box compact-modal">
+      <header class="modal-header">
+        <h3>播放自訂 YouTube 連結</h3>
+        <button id="btnCloseUrlModal" class="modal-close" type="button">✕</button>
+      </header>
+      <div class="modal-body">
+        <label class="field-label" for="inputCustomYt">貼上 YouTube 影片、直播或播放清單網址</label>
+        <input id="inputCustomYt" class="text-input" type="url" placeholder="https://www.youtube.com/watch?v=... 或清單連結" />
+        <label class="field-label" for="inputCustomYtLabel">名稱（選填，若要加入快捷列）</label>
+        <input id="inputCustomYtLabel" class="text-input" type="text" placeholder="例如：日本旅遊影片" />
+      </div>
+      <footer class="modal-footer">
+        <button id="btnAddAndPlayYt" class="chip-btn" type="button">加入快捷列並播放</button>
+        <button id="btnPlayOnceYt" class="chip-btn accent" type="button">立即播放</button>
+      </footer>
+    </div>
+  </div>
+
+  <!-- ==================== SETTINGS MODAL ==================== -->
+  <div id="settingsModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-box settings-modal-box">
+      <header class="modal-header">
+        <h3>看板設定</h3>
+        <button id="btnCloseSettings" class="modal-close" type="button">✕</button>
+      </header>
+
+      <div class="settings-tabs">
+        <button class="s-tab active" data-stab="gas" type="button">☁️ GAS 連線</button>
+        <button class="s-tab" data-stab="photos" type="button">🖼️ 家庭相簿</button>
+        <button class="s-tab" data-stab="weather" type="button">⛅ 天氣地點</button>
+        <button class="s-tab" data-stab="youtube" type="button">📺 YouTube</button>
+        <button class="s-tab" data-stab="night" type="button">🌙 夜間待機</button>
+      </div>
+
+      <div class="settings-body">
+        <!-- TAB: GAS -->
+        <div id="stab-gas" class="s-panel active">
+          <p class="s-hint">GAS 私密 API 網址與 Token 僅儲存在這台 iPad 本機，不會上傳至 GitHub。部署方式請見專案內 <code>GAS-SETUP.md</code>。</p>
+          <label class="field-label" for="setGasUrl">Google Apps Script 網頁應用程式網址（/exec）</label>
+          <input id="setGasUrl" class="text-input" type="url" placeholder="https://script.google.com/macros/s/.../exec" />
+          <label class="field-label" for="setGasToken">私密存取密鑰（Token）</label>
+          <input id="setGasToken" class="text-input" type="password" placeholder="你在 Code.gs 設定的 SECRET_TOKEN" />
+          <div class="inline-actions">
+            <button id="btnTestGas" class="chip-btn" type="button">測試連線</button>
+            <span id="gasTestResult" class="test-result"></span>
+          </div>
+        </div>
+
+        <!-- TAB: PHOTOS -->
+        <div id="stab-photos" class="s-panel">
+          <p class="s-hint">支援 Google Drive 指定資料夾（推薦，最穩定且私密）或 Google 相簿共享連結。透過上方 GAS 連線自動每 10 分鐘同步。</p>
+          <label class="field-label" for="setPhotoSource">相簿來源模式</label>
+          <select id="setPhotoSource" class="text-input">
+            <option value="drive">Google Drive 指定資料夾（依 GAS 設定，最穩定）</option>
+            <option value="gphotos">Google 相簿共享連結（於下方覆寫連結）</option>
+          </select>
+          <label class="field-label" for="setPhotoSharedUrl">Google 相簿共享連結（選填，僅選共享相簿時需要）</label>
+          <input id="setPhotoSharedUrl" class="text-input" type="url" placeholder="https://photos.app.goo.gl/..." />
+          <div class="two-col">
+            <div>
+              <label class="field-label" for="setPhotoInterval">每張輪播秒數</label>
+              <select id="setPhotoInterval" class="text-input">
+                <option value="10">10 秒</option>
+                <option value="15">15 秒</option>
+                <option value="20">20 秒（預設）</option>
+                <option value="30">30 秒</option>
+                <option value="60">60 秒</option>
+              </select>
+            </div>
+            <div>
+              <label class="field-label" for="setPhotoOrder">播放順序</label>
+              <select id="setPhotoOrder" class="text-input">
+                <option value="shuffle">隨機洗牌（預設）</option>
+                <option value="sequential">依序播放</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB: WEATHER -->
+        <div id="stab-weather" class="s-panel">
+          <div class="s-section-title">第一地點（目前位置）</div>
+          <label class="check-row">
+            <input id="setUseGps" type="checkbox" checked />
+            <span>自動使用 iPad 目前 GPS 位置（未授權時備援顯示「新北市永和區」）</span>
+          </label>
+          <div class="s-section-title" style="margin-top: 14px;">第二地點（自訂指定地點）</div>
+          <div class="current-loc2-box">
+            目前設定：<strong id="curLoc2Label">桃園龜山</strong>
+            <span id="curLoc2Coords" class="muted">（25.0422, 121.3755）</span>
+          </div>
+          <label class="field-label" for="inputSearchCity">搜尋台灣行政區或全球城市（中英文皆可）</label>
+          <div class="search-row">
+            <input id="inputSearchCity" class="text-input" type="text" placeholder="例如：桃園龜山、宜蘭、大阪、東京…" />
+            <button id="btnSearchCity" class="chip-btn accent" type="button">搜尋</button>
+          </div>
+          <ul id="citySearchResults" class="city-results"></ul>
+        </div>
+
+        <!-- TAB: YOUTUBE -->
+        <div id="stab-youtube" class="s-panel">
+          <p class="s-hint">管理左上方快捷頻道按鈕，可增刪或恢復預設。</p>
+          <ul id="ytSettingsList" class="yt-settings-list"></ul>
+          <div class="inline-actions" style="margin-top: 10px;">
+            <button id="btnResetYtChannels" class="chip-btn" type="button">恢復預設 5 個頻道</button>
+          </div>
+        </div>
+
+        <!-- TAB: NIGHT STANDBY -->
+        <div id="stab-night" class="s-panel">
+          <label class="check-row">
+            <input id="setNightEnabled" type="checkbox" checked />
+            <span>啟用夜間微光時鐘待機（自動降暗畫面並暫停 YouTube）</span>
+          </label>
+          <div class="two-col" style="margin-top: 12px;">
+            <div>
+              <label class="field-label" for="setNightStart">開始時間</label>
+              <input id="setNightStart" class="text-input" type="time" value="23:00" />
+            </div>
+            <div>
+              <label class="field-label" for="setNightEnd">結束恢復時間</label>
+              <input id="setNightEnd" class="text-input" type="time" value="06:30" />
+            </div>
+          </div>
+          <p class="s-hint" style="margin-top: 10px;">待機期間點擊螢幕任意處可暫時喚醒看板 5 分鐘，隔天到達結束時間會自動恢復完整畫面。</p>
+        </div>
+      </div>
+
+      <footer class="modal-footer">
+        <button id="btnCancelSettings" class="chip-btn" type="button">取消</button>
+        <button id="btnSaveSettings" class="chip-btn accent" type="button">儲存設定並更新</button>
+      </footer>
+    </div>
+  </div>
+
+  <script src="./holidays-tw.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>
