@@ -769,7 +769,7 @@
     } else {
       closeYtSearchOverlay();
       unmountYoutubeIframe();
-      if (state.photos.length) {
+      if (getActivePhotoList().length) {
         showCurrentPhoto(true);
       } else {
         renderPhotoEmptyState();
@@ -1503,7 +1503,11 @@
     }
 
     setPhotoJumpStatus(`正在跨批尋找 #${num}…`);
-    const ok = await loadPhotoBatch(null, num);
+    const jumpCursor =
+      state.photoMeta && state.photoMeta.albumIndex > 0
+        ? { albumIdx: state.photoMeta.albumIndex, pageToken: '', offset: 0, pageStartSeq: 1, batchNum: 1 }
+        : null;
+    const ok = await loadPhotoBatch(jumpCursor, num);
     if (ok) {
       setPhotoJumpStatus('');
       closePhotoFavsModal();
@@ -2136,7 +2140,7 @@
     $('nightOverlay').classList.add('hidden');
     if (state.mediaMode === 'youtube' && !state.photoFullscreen) {
       mountYoutubeIframe();
-    } else if ((state.mediaMode === 'photos' || state.photoFullscreen) && state.photos.length) {
+    } else if ((state.mediaMode === 'photos' || state.photoFullscreen) && getActivePhotoList().length) {
       showCurrentPhoto(true);
     }
   }
