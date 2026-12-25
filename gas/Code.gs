@@ -5,7 +5,7 @@
  * 功能：
  *   1. 僅讀取你的 Google Calendar「家庭」日曆（不讀取個人主日曆）
  *   2. 抓取台灣即時新聞官方 RSS（中央社 CNA、公視 PTS、科技新報 TechNews）
- *   3. 直接讀取多本 Google 相簿共享連結（免搬移照片、無需檔案空間存取權限；支援相片、影片與動態／原況照片自動識別）
+ *   3. 直接讀取多本 Google 相簿共享連結（支援自動翻頁整本讀取、每批傳送、影片／原況照片識別與精準編號；無需檔案空間存取權限）
  *   4. YouTube 關鍵字搜尋（官方 YouTube Data API v3 → Innertube JSON → 網頁解析三層自動備援）
  *   5. 所有端點均須驗證 SECRET_TOKEN，確保個資絕不外洩至公開網頁
  *
@@ -13,7 +13,7 @@
  * ============================================================================
  */
 
-const GAS_VERSION = '2.5';
+const GAS_VERSION = '2.6';
 
 // ★★★ 請修改以下設定 ★★★
 const CONFIG = {
@@ -35,10 +35,10 @@ const CONFIG = {
   // 後端快取秒數（預設 5 分鐘，降低 RSS 與相簿重複讀取延遲）
   CACHE_SECONDS: 300,
 
-  // 單次最多讀取相簿數與相片上限
+  // 相簿批次讀取上限（iPad 每次只收 BATCH_SIZE 張，播完自動換下一批）
   MAX_ALBUMS: 8,
-  MAX_PHOTOS_PER_ALBUM: 150,
-  MAX_TOTAL_PHOTOS: 400
+  BATCH_SIZE: 100,
+  MAX_RPC_PAGES: 30
 };
 
 // 官方 RSS 來源清單
@@ -73,13 +73,19 @@ function doGet(e) {
 
   try {
     const albumUrls = parseAlbumUrls(params);
+    const reqBatchSize = parseInt(params.batchSize, 10) || CONFIG.BATCH_SIZE;
 
     if (action === 'ping') {
       const cal = resolveFamilyCalendar();
-      const photos = getGooglePhotosFromAlbums(albumUrls);
+      const batch = getGooglePhotosBatch(albumUrls, null, reqBatchSize, 0);
+      let totalCount = 0;
+      for (let i = 0; i < albumUrls.length; i++) {
+        const firstPage = fetchAlbumPageWithFallback(albumUrls[i], '');
+        totalCount += firstPage.totalCount || (firstPage.items ? firstPage.items.length : 0);
+      }
       let videoCount = 0;
-      for (let i = 0; i < photos.length; i++) {
-        if (photos[i].mediaType === 'video' || photos[i].mediaType === 'motion') {
+      for (let i = 0; i < batch.items.length; i++) {
+        if (batch.items[i].mediaType === 'video' || batch.items[i].mediaType === 'motion') {
           videoCount++;
         }
       }
@@ -87,12 +93,33 @@ function doGet(e) {
         ok: true,
         gasVersion: GAS_VERSION,
         supportsYtSearch: true,
+        supportsPhotoBatch: true,
         calendarFound: !!cal,
         calendarName: cal ? cal.getName() : '未找到「' + CONFIG.CALENDAR_NAME + '」',
         albumCount: albumUrls.length,
-        photoCount: photos.length,
+        photoCount: totalCount || batch.items.length,
+        batchSize: batch.items.length,
         videoCount: videoCount,
         serverTime: new Date().toISOString()
+      });
+    }
+
+    if (action === 'photos') {
+      let cursorObj = null;
+      if (params.cursor) {
+        try { cursorObj = JSON.parse(String(params.cursor)); } catch (ce) { cursorObj = null; }
+      }
+      const albumIdxParam = parseInt(params.albumIdx, 10);
+      if (!cursorObj && !isNaN(albumIdxParam) && albumIdxParam >= 0) {
+        cursorObj = { albumIdx: albumIdxParam, pageToken: '', offset: 0, pageStartSeq: 1, batchNum: 1 };
+      }
+      const targetIndex = parseInt(params.targetIndex, 10) || 0;
+      const batch = getGooglePhotosBatch(albumUrls, cursorObj, reqBatchSize, targetIndex);
+      return jsonResponse({
+        ok: true,
+        gasVersion: GAS_VERSION,
+        photos: batch.items,
+        photoMeta: batch.meta
       });
     }
 
@@ -103,13 +130,15 @@ function doGet(e) {
     }
 
     // 預設 action === 'all'
+    const batch = getGooglePhotosBatch(albumUrls, null, reqBatchSize, 0);
     const payload = {
       ok: true,
       gasVersion: GAS_VERSION,
       updatedAt: new Date().toISOString(),
       calendar: getFamilyCalendarEvents(),
       news: getCachedNews(),
-      photos: getGooglePhotosFromAlbums(albumUrls)
+      photos: batch.items,
+      photoMeta: batch.meta
     };
 
     return jsonResponse(payload);
@@ -369,39 +398,124 @@ function findGoogleUrlInArray(arr) {
   return '';
 }
 
-function parseGooglePhotosItemsFromHtml(html, albumTitle) {
-  const re = /AF_initDataCallback\((\{[\s\S]*?)\);<\/script>/g;
-  let best = '';
-  let match;
-  while ((match = re.exec(html)) !== null) {
-    const block = match[1] || '';
-    if (block.indexOf('lh3.googleusercontent.com/pw/') !== -1 && block.length > best.length) {
-      best = block;
+function cachePutChunked(cache, key, text, ttlSeconds) {
+  const chunkSize = 85000;
+  try {
+    if (text.length <= chunkSize) {
+      cache.put(key, text, ttlSeconds);
+      return;
+    }
+    const count = Math.ceil(text.length / chunkSize);
+    if (count > 12) return;
+    const map = {};
+    for (let i = 0; i < count; i++) {
+      map[key + '_c' + i] = text.slice(i * chunkSize, (i + 1) * chunkSize);
+    }
+    map[key + '_n'] = String(count);
+    cache.putAll(map, ttlSeconds);
+  } catch (e) {}
+}
+
+function cacheGetChunked(cache, key) {
+  try {
+    const direct = cache.get(key);
+    if (direct) return direct;
+    const countStr = cache.get(key + '_n');
+    if (!countStr) return null;
+    const count = parseInt(countStr, 10) || 0;
+    if (count <= 0 || count > 12) return null;
+    const keys = [];
+    for (let i = 0; i < count; i++) keys.push(key + '_c' + i);
+    const map = cache.getAll(keys);
+    const parts = [];
+    for (let i = 0; i < count; i++) {
+      const part = map[key + '_c' + i];
+      if (!part) return null;
+      parts.push(part);
+    }
+    return parts.join('');
+  } catch (e) {
+    return null;
+  }
+}
+
+function extractShareIdsFromUrl(url) {
+  const s = String(url || '');
+  const idMatch = s.match(/\/share\/([A-Za-z0-9_\-]+)(?:\/|$|\?)/);
+  const keyMatch = s.match(/[?&]key=([^&#]+)/);
+  if (idMatch && idMatch[1] && keyMatch && keyMatch[1]) {
+    return {
+      albumId: idMatch[1],
+      authKey: decodeURIComponent(keyMatch[1]),
+      resolvedUrl: s
+    };
+  }
+  return null;
+}
+
+function resolveSharedAlbumMeta(sharedUrl) {
+  const direct = extractShareIdsFromUrl(sharedUrl);
+  if (direct) return direct;
+
+  const cache = CacheService.getScriptCache();
+  const cacheKey = makeCacheKey('gp_meta_v1_', sharedUrl);
+  const cached = cache.get(cacheKey);
+  if (cached) {
+    try { return JSON.parse(cached); } catch (e) {}
+  }
+
+  let current = sharedUrl;
+  const ua = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36';
+  for (let hop = 0; hop < 4; hop++) {
+    try {
+      const resp = UrlFetchApp.fetch(current, {
+        muteHttpExceptions: true,
+        followRedirects: false,
+        headers: {
+          'User-Agent': ua,
+          'Accept-Language': 'zh-TW,zh;q=0.9,en;q=0.8'
+        }
+      });
+      const headers = resp.getHeaders() || {};
+      const loc = headers.Location || headers.location || '';
+      if (loc) {
+        const ids = extractShareIdsFromUrl(loc);
+        if (ids) {
+          try { cache.put(cacheKey, JSON.stringify(ids), 21600); } catch (e) {}
+          return ids;
+        }
+        current = loc;
+        continue;
+      }
+      // 若已直接回傳 200 HTML，嘗試從 HTML 中抓 share 網址
+      const html = resp.getContentText('UTF-8') || '';
+      const shareMatch = html.match(/https:\/\/photos\.google\.com\/share\/[A-Za-z0-9_\-]+\?key=[^"'<>\s\\]+/);
+      if (shareMatch && shareMatch[0]) {
+        const ids = extractShareIdsFromUrl(shareMatch[0].replace(/\\u003d/g, '=').replace(/\\u0026/g, '&').replace(/&amp;/g, '&'));
+        if (ids) {
+          try { cache.put(cacheKey, JSON.stringify(ids), 21600); } catch (e) {}
+          return ids;
+        }
+      }
+      break;
+    } catch (e) {
+      break;
     }
   }
-  if (!best) return [];
+  return null;
+}
 
-  const dataIdx = best.indexOf('data:');
-  if (dataIdx === -1) return [];
-  const arrText = extractBalancedArray(best, dataIdx);
-  if (!arrText) return [];
-
-  let data;
-  try {
-    data = JSON.parse(arrText);
-  } catch (e) {
-    return [];
-  }
-
-  const rawItems = Array.isArray(data) && Array.isArray(data[1]) ? data[1] : [];
+function parseMediaItemsArray(rawItems, albumTitle, albumId, authKey) {
+  if (!Array.isArray(rawItems)) return [];
   const seen = {};
   const items = [];
   const baseRe = /^https:\/\/lh3\.googleusercontent\.com\/pw\/[A-Za-z0-9_\-]{20,}$/;
 
-  for (let i = 0; i < rawItems.length && items.length < CONFIG.MAX_PHOTOS_PER_ALBUM; i++) {
+  for (let i = 0; i < rawItems.length; i++) {
     const item = rawItems[i];
     if (!Array.isArray(item) || !Array.isArray(item[1]) || typeof item[1][0] !== 'string') continue;
 
+    const mediaKey = typeof item[0] === 'string' ? item[0] : '';
     const base = item[1][0].split('=')[0];
     if (!baseRe.test(base) || seen[base]) continue;
     seen[base] = true;
@@ -436,111 +550,360 @@ function parseGooglePhotosItemsFromHtml(html, albumTitle) {
     const ts = Number(item[2]);
     if (ts > 0) {
       try {
-        dateStr = Utilities.formatDate(new Date(ts), 'Asia/Taipei', 'yyyy/MM/dd');
+        dateStr = Utilities.formatDate(new Date(ts), 'Asia/Taipei', 'yyyy/MM/dd HH:mm');
       } catch (e) {}
     }
 
+    const photoUrl =
+      albumId && authKey && mediaKey
+        ? 'https://photos.google.com/share/' +
+          encodeURIComponent(albumId) +
+          '/photo/' +
+          encodeURIComponent(mediaKey) +
+          '?key=' +
+          encodeURIComponent(authKey)
+        : '';
+
     items.push({
+      mediaKey: mediaKey,
       base: base,
       videoBase: videoBase,
       mediaType: mediaType,
       durationMs: durationMs,
       album: albumTitle,
-      date: dateStr
+      date: dateStr,
+      photoUrl: photoUrl
     });
   }
 
   return items;
 }
 
-function fetchSingleGooglePhotosAlbum(sharedUrl) {
+function fetchAlbumRpcPage(albumId, authKey, pageToken) {
   const cache = CacheService.getScriptCache();
-  const cacheKey = makeCacheKey('gp_album_v3_', sharedUrl);
-  const cached = cache.get(cacheKey);
+  const cacheKey = makeCacheKey('gp_rpc_v1_', albumId + '|' + (pageToken || 'FIRST'));
+  const cached = cacheGetChunked(cache, cacheKey);
   if (cached) {
     try { return JSON.parse(cached); } catch (e) {}
   }
 
   try {
+    const fReq = JSON.stringify([
+      [['snAcKc', JSON.stringify([albumId, pageToken || null, null, authKey]), null, 'generic']]
+    ]);
+    const resp = UrlFetchApp.fetch(
+      'https://photos.google.com/_/PhotosUi/data/batchexecute?rpcids=snAcKc&hl=zh-TW',
+      {
+        method: 'post',
+        contentType: 'application/x-www-form-urlencoded;charset=UTF-8',
+        muteHttpExceptions: true,
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36',
+          'Accept-Language': 'zh-TW,zh;q=0.9,en;q=0.8'
+        },
+        payload: 'f.req=' + encodeURIComponent(fReq)
+      }
+    );
+    if (resp.getResponseCode() !== 200) {
+      return { ok: false, items: [], nextPageToken: '', albumTitle: '家庭相簿', totalCount: 0 };
+    }
+
+    const raw = (resp.getContentText('UTF-8') || '').replace(/^\)\]\}'\s*/, '');
+    let innerStr = '';
+    const lines = raw.split('\n');
+    for (let i = 0; i < lines.length && !innerStr; i++) {
+      const t = lines[i].trim();
+      if (!t || t.charAt(0) !== '[') continue;
+      try {
+        const arr = JSON.parse(t);
+        for (let j = 0; j < arr.length; j++) {
+          const row = arr[j];
+          if (Array.isArray(row) && row[0] === 'wrb.fr' && row[1] === 'snAcKc' && typeof row[2] === 'string') {
+            innerStr = row[2];
+            break;
+          }
+        }
+      } catch (pe) {}
+    }
+    if (!innerStr) {
+      return { ok: false, items: [], nextPageToken: '', albumTitle: '家庭相簿', totalCount: 0 };
+    }
+
+    const inner = JSON.parse(innerStr);
+    const meta = Array.isArray(inner[3]) ? inner[3] : [];
+    const albumTitle = (typeof meta[1] === 'string' && meta[1].trim()) ? meta[1].trim() : '家庭相簿';
+    const items = parseMediaItemsArray(inner[1] || [], albumTitle, albumId, authKey);
+    const nextPageToken = typeof inner[2] === 'string' ? inner[2] : '';
+    const totalCount = Number(meta[21]) > 0 ? Number(meta[21]) : items.length;
+
+    const result = {
+      ok: true,
+      items: items,
+      nextPageToken: nextPageToken,
+      albumTitle: albumTitle,
+      totalCount: totalCount
+    };
+
+    if (items.length) {
+      cachePutChunked(cache, cacheKey, JSON.stringify(result), CONFIG.CACHE_SECONDS);
+    }
+    return result;
+  } catch (err) {
+    return { ok: false, items: [], nextPageToken: '', albumTitle: '家庭相簿', totalCount: 0 };
+  }
+}
+
+function parseGooglePhotosItemsFromHtml(html, albumTitle, albumId, authKey) {
+  const re = /AF_initDataCallback\((\{[\s\S]*?)\);<\/script>/g;
+  let best = '';
+  let match;
+  while ((match = re.exec(html)) !== null) {
+    const block = match[1] || '';
+    if (block.indexOf('lh3.googleusercontent.com/pw/') !== -1 && block.length > best.length) {
+      best = block;
+    }
+  }
+  if (!best) return { items: [], nextPageToken: '', totalCount: 0 };
+
+  const dataIdx = best.indexOf('data:');
+  if (dataIdx === -1) return { items: [], nextPageToken: '', totalCount: 0 };
+  const arrText = extractBalancedArray(best, dataIdx);
+  if (!arrText) return { items: [], nextPageToken: '', totalCount: 0 };
+
+  let data;
+  try {
+    data = JSON.parse(arrText);
+  } catch (e) {
+    return { items: [], nextPageToken: '', totalCount: 0 };
+  }
+
+  const rawItems = Array.isArray(data) && Array.isArray(data[1]) ? data[1] : [];
+  const items = parseMediaItemsArray(rawItems, albumTitle, albumId, authKey);
+  const nextPageToken = Array.isArray(data) && typeof data[2] === 'string' ? data[2] : '';
+  const meta = Array.isArray(data) && Array.isArray(data[3]) ? data[3] : [];
+  const totalCount = Number(meta[21]) > 0 ? Number(meta[21]) : items.length;
+  return { items: items, nextPageToken: nextPageToken, totalCount: totalCount };
+}
+
+function fetchAlbumPageWithFallback(sharedUrl, pageToken) {
+  const ids = resolveSharedAlbumMeta(sharedUrl);
+  if (ids && ids.albumId && ids.authKey) {
+    const rpcRes = fetchAlbumRpcPage(ids.albumId, ids.authKey, pageToken || '');
+    if (rpcRes.ok && rpcRes.items.length) {
+      return rpcRes;
+    }
+  }
+
+  // 若為後續翻頁且 RPC 失敗，無法改用首頁 HTML 代替
+  if (pageToken) {
+    return { ok: false, items: [], nextPageToken: '', albumTitle: '家庭相簿', totalCount: 0 };
+  }
+
+  // 首頁 HTML 備援解析器
+  try {
     const resp = UrlFetchApp.fetch(sharedUrl, {
       muteHttpExceptions: true,
       followRedirects: true,
       headers: {
-        // 使用 Chrome Linux UA，避免 photos.app.goo.gl 在 Safari UA 回傳 DurableDeepLinkUi 中繼頁
         'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36',
         'Accept-Language': 'zh-TW,zh;q=0.9,en;q=0.8'
       }
     });
-    if (resp.getResponseCode() !== 200) return [];
-
+    if (resp.getResponseCode() !== 200) {
+      return { ok: false, items: [], nextPageToken: '', albumTitle: '家庭相簿', totalCount: 0 };
+    }
     const html = resp.getContentText('UTF-8');
     const albumTitle = extractAlbumTitle(html);
-
-    // 主解析器：讀取 AF_initDataCallback 結構化清單（可分辨影片與原況／動態相片）
-    let items = parseGooglePhotosItemsFromHtml(html, albumTitle);
-
-    // 備援解析器：若結構變動，退回純網址正規式抓取靜態相片
-    if (!items.length) {
-      const regex = /https:\/\/lh3\.googleusercontent\.com\/pw\/[A-Za-z0-9_\-]{30,}/g;
-      const matches = html.match(regex) || [];
-      const seen = {};
-      for (let i = 0; i < matches.length && items.length < CONFIG.MAX_PHOTOS_PER_ALBUM; i++) {
-        const base = matches[i];
-        if (seen[base]) continue;
-        seen[base] = true;
-        items.push({
-          base: base,
-          videoBase: '',
-          mediaType: 'photo',
-          durationMs: 0,
-          album: albumTitle,
-          date: ''
-        });
-      }
+    const parsed = parseGooglePhotosItemsFromHtml(
+      html,
+      albumTitle,
+      ids ? ids.albumId : '',
+      ids ? ids.authKey : ''
+    );
+    if (parsed.items.length) {
+      return {
+        ok: true,
+        items: parsed.items,
+        nextPageToken: parsed.nextPageToken,
+        albumTitle: albumTitle,
+        totalCount: parsed.totalCount
+      };
     }
 
-    try {
-      cache.put(cacheKey, JSON.stringify(items), CONFIG.CACHE_SECONDS);
-    } catch (e) {}
-
-    return items;
+    // 最後備援：純網址正規式
+    const regex = /https:\/\/lh3\.googleusercontent\.com\/pw\/[A-Za-z0-9_\-]{30,}/g;
+    const matches = html.match(regex) || [];
+    const seen = {};
+    const items = [];
+    for (let i = 0; i < matches.length && items.length < 500; i++) {
+      const base = matches[i];
+      if (seen[base]) continue;
+      seen[base] = true;
+      items.push({
+        mediaKey: '',
+        base: base,
+        videoBase: '',
+        mediaType: 'photo',
+        durationMs: 0,
+        album: albumTitle,
+        date: '',
+        photoUrl: ''
+      });
+    }
+    return {
+      ok: items.length > 0,
+      items: items,
+      nextPageToken: '',
+      albumTitle: albumTitle,
+      totalCount: items.length
+    };
   } catch (err) {
-    return [];
+    return { ok: false, items: [], nextPageToken: '', albumTitle: '家庭相簿', totalCount: 0 };
   }
 }
 
-function getGooglePhotosFromAlbums(albumUrls) {
-  if (!albumUrls || !albumUrls.length) return [];
+function formatPhotoPayloadItem(entry, indexInAlbum, albumTotal, albumSlot, albumCount) {
+  const mediaType = entry.mediaType === 'video' || entry.mediaType === 'motion' ? entry.mediaType : 'photo';
+  const vBase = entry.videoBase || entry.base;
+  const durationSec = entry.durationMs > 0 ? Math.round(entry.durationMs / 100) / 10 : 0;
+  const codePrefix = albumCount > 1 ? 'A' + (albumSlot + 1) + '-' : '';
+  return {
+    id: entry.mediaKey || ('gp_' + albumSlot + '_' + indexInAlbum),
+    code: codePrefix + '#' + indexInAlbum,
+    indexInAlbum: indexInAlbum,
+    albumTotal: albumTotal || indexInAlbum,
+    albumSlot: albumSlot,
+    url: entry.base + '=w1600-h1200-no',
+    photoUrl: entry.photoUrl || '',
+    mediaType: mediaType,
+    durationSec: durationSec,
+    videoUrls: (mediaType === 'video' || mediaType === 'motion')
+      ? [vBase + '=m22', vBase + '=m18', vBase + '=dv']
+      : [],
+    title: entry.album || '家庭相簿',
+    album: entry.album || '家庭相簿',
+    date: entry.date || '',
+    source: 'gphotos'
+  };
+}
 
-  const seenBase = {};
-  const photos = [];
-
-  for (let i = 0; i < albumUrls.length && photos.length < CONFIG.MAX_TOTAL_PHOTOS; i++) {
-    const albumItems = fetchSingleGooglePhotosAlbum(albumUrls[i]);
-    for (let j = 0; j < albumItems.length && photos.length < CONFIG.MAX_TOTAL_PHOTOS; j++) {
-      const entry = albumItems[j];
-      if (!entry || !entry.base || seenBase[entry.base]) continue;
-      seenBase[entry.base] = true;
-      const mediaType = entry.mediaType === 'video' || entry.mediaType === 'motion' ? entry.mediaType : 'photo';
-      const vBase = entry.videoBase || entry.base;
-      const durationSec = entry.durationMs > 0 ? Math.round(entry.durationMs / 100) / 10 : 0;
-      photos.push({
-        id: 'gp_' + photos.length,
-        url: entry.base + '=w1600-h1200-no',
-        mediaType: mediaType,
-        durationSec: durationSec,
-        videoUrls: (mediaType === 'video' || mediaType === 'motion')
-          ? [vBase + '=m22', vBase + '=m18', vBase + '=dv']
-          : [],
-        title: entry.album || '家庭相簿',
-        album: entry.album || '家庭相簿',
-        date: entry.date || '',
-        source: 'gphotos'
-      });
-    }
+function getGooglePhotosBatch(albumUrls, cursorObj, reqBatchSize, targetIndex) {
+  const batchSize = Math.min(200, Math.max(1, parseInt(reqBatchSize, 10) || CONFIG.BATCH_SIZE || 100));
+  if (!albumUrls || !albumUrls.length) {
+    return {
+      items: [],
+      meta: { batchNum: 1, batchSize: batchSize, albumIndex: 0, albumCount: 0, albumName: '', totalInAlbum: 0, hasMore: false, nextCursor: null }
+    };
   }
 
-  return photos;
+  let albumIdx = cursorObj && Number(cursorObj.albumIdx) >= 0 ? Math.floor(Number(cursorObj.albumIdx)) : 0;
+  if (albumIdx >= albumUrls.length) albumIdx = 0;
+
+  let pageToken = (cursorObj && typeof cursorObj.pageToken === 'string') ? cursorObj.pageToken : '';
+  let offset = cursorObj && Number(cursorObj.offset) >= 0 ? Math.floor(Number(cursorObj.offset)) : 0;
+  let pageStartSeq = cursorObj && Number(cursorObj.pageStartSeq) >= 1 ? Math.floor(Number(cursorObj.pageStartSeq)) : 1;
+  let batchNum = cursorObj && Number(cursorObj.batchNum) >= 1 ? Math.floor(Number(cursorObj.batchNum)) : 1;
+
+  let page = null;
+
+  // 若指定跳轉編號 targetIndex（例如直接跳到 #650），自動翻頁定位到該張所屬批次
+  if (targetIndex && targetIndex > 0) {
+    pageToken = '';
+    pageStartSeq = 1;
+    offset = 0;
+    batchNum = 1;
+    let batchesBefore = 0;
+    for (let hop = 0; hop < (CONFIG.MAX_RPC_PAGES || 30); hop++) {
+      const curPage = fetchAlbumPageWithFallback(albumUrls[albumIdx], pageToken);
+      if (!curPage.items.length) break;
+      page = curPage;
+      const pageEndSeq = pageStartSeq + curPage.items.length - 1;
+      if (targetIndex <= pageEndSeq || !curPage.nextPageToken) {
+        const localIdx = Math.max(0, Math.min(curPage.items.length - 1, targetIndex - pageStartSeq));
+        offset = Math.floor(localIdx / batchSize) * batchSize;
+        batchNum = batchesBefore + Math.floor(localIdx / batchSize) + 1;
+        break;
+      }
+      batchesBefore += Math.ceil(curPage.items.length / batchSize);
+      pageStartSeq += curPage.items.length;
+      pageToken = curPage.nextPageToken;
+    }
+  } else {
+    page = fetchAlbumPageWithFallback(albumUrls[albumIdx], pageToken);
+  }
+
+  if (!page || !page.items.length) {
+    return {
+      items: [],
+      meta: {
+        batchNum: batchNum,
+        batchSize: batchSize,
+        albumIndex: albumIdx,
+        albumCount: albumUrls.length,
+        albumName: (page && page.albumTitle) || '家庭相簿',
+        totalInAlbum: 0,
+        hasMore: false,
+        nextCursor: null
+      }
+    };
+  }
+
+  if (offset >= page.items.length) offset = 0;
+  const taken = page.items.slice(offset, offset + batchSize);
+  const albumTotal = page.totalCount || (pageStartSeq + page.items.length - 1);
+  const items = [];
+  for (let i = 0; i < taken.length; i++) {
+    items.push(formatPhotoPayloadItem(taken[i], pageStartSeq + offset + i, albumTotal, albumIdx, albumUrls.length));
+  }
+
+  let nextCursor;
+  if (offset + taken.length < page.items.length) {
+    nextCursor = {
+      albumIdx: albumIdx,
+      pageToken: pageToken,
+      offset: offset + taken.length,
+      pageStartSeq: pageStartSeq,
+      batchNum: batchNum + 1
+    };
+  } else if (page.nextPageToken) {
+    nextCursor = {
+      albumIdx: albumIdx,
+      pageToken: page.nextPageToken,
+      offset: 0,
+      pageStartSeq: pageStartSeq + page.items.length,
+      batchNum: batchNum + 1
+    };
+  } else {
+    const nextAlbumIdx = (albumIdx + 1) % albumUrls.length;
+    nextCursor = {
+      albumIdx: nextAlbumIdx,
+      pageToken: '',
+      offset: 0,
+      pageStartSeq: 1,
+      batchNum: nextAlbumIdx === 0 ? 1 : batchNum + 1
+    };
+  }
+
+  const hasMore = !(
+    albumUrls.length === 1 &&
+    !page.nextPageToken &&
+    offset === 0 &&
+    taken.length >= page.items.length
+  );
+
+  return {
+    items: items,
+    meta: {
+      batchNum: batchNum,
+      batchSize: batchSize,
+      albumIndex: albumIdx,
+      albumCount: albumUrls.length,
+      albumName: page.albumTitle || '家庭相簿',
+      totalInAlbum: albumTotal,
+      hasMore: hasMore,
+      nextCursor: hasMore ? nextCursor : null
+    }
+  };
 }
 
 // ==================== 4. YOUTUBE 關鍵字搜尋（三層備援） ====================

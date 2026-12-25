@@ -12,7 +12,7 @@
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/svg+xml" href="./icon.svg" />
   <link rel="apple-touch-icon" href="./icon.svg" />
-  <link rel="stylesheet" href="./styles.css?v=20261225f" />
+  <link rel="stylesheet" href="./styles.css?v=20261225g" />
 </head>
 <body>
   <div id="app" class="dashboard">
@@ -152,7 +152,9 @@
             <!-- Photo mode actions -->
             <div id="photoHeaderActions" class="action-group hidden">
               <span id="photoCounter" class="meta-pill">0 / 0</span>
-              <button id="btnPhotoFullscreen" class="chip-btn accent" type="button" title="全螢幕數位相框">⛶ 全螢幕相框</button>
+              <button id="btnPhotoNextBatch" class="chip-btn hidden" type="button" title="直接換下一批相片">⏭ 換批</button>
+              <button id="btnPhotoFavsModal" class="chip-btn" type="button" title="檢視收藏精選與編號查詢">❤️ 精選 <span id="photoFavCount">0</span></button>
+              <button id="btnPhotoFullscreen" class="chip-btn accent" type="button" title="全螢幕數位相框">⛶ 全螢幕</button>
             </div>
           </div>
         </header>
@@ -189,7 +191,7 @@
 
         <!-- STAGE: FAMILY PHOTO ALBUM VIEW -->
         <div id="photoPane" class="media-stage hidden">
-          <div id="photoStage" class="photo-stage">
+          <div id="photoStage" class="photo-stage" title="點擊畫面可暫停／繼續輪播">
             <div id="photoLayerA" class="photo-layer active">
               <img class="photo-bg" alt="" aria-hidden="true" />
               <img class="photo-fg" alt="家庭相簿照片" />
@@ -199,6 +201,10 @@
               <img class="photo-fg" alt="家庭相簿照片" />
             </div>
             <video id="photoVideo" class="photo-video hidden" muted autoplay playsinline webkit-playsinline preload="auto"></video>
+            <div class="photo-stage-top">
+              <span id="photoPausedBadge" class="photo-paused-badge hidden">⏸ 已暫停輪播</span>
+              <button id="photoCodeBadge" class="photo-code-badge hidden" type="button" title="點擊可依編號跳轉相片">#1</button>
+            </div>
             <div id="photoEmptyState" class="photo-empty hidden">
               <div class="photo-empty-icon">🖼️</div>
               <div class="photo-empty-title">尚未連結家庭相簿</div>
@@ -218,9 +224,7 @@
               <button id="btnPhotoPrev" class="icon-ctrl" type="button" aria-label="上一張">
                 <svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor"><path d="M11 3L5 8l6 5V3z"/></svg>
               </button>
-              <button id="btnPhotoPlayPause" class="icon-ctrl" type="button" aria-label="暫停或繼續">
-                <svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor"><rect x="3.5" y="3" width="3" height="10" rx="1"/><rect x="9.5" y="3" width="3" height="10" rx="1"/></svg>
-              </button>
+              <button id="btnPhotoPlayPause" class="pause-pill-btn" type="button" aria-label="暫停或繼續">⏸ 暫停</button>
               <button id="btnPhotoNext" class="icon-ctrl" type="button" aria-label="下一張">
                 <svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor"><path d="M5 3l6 5-6 5V3z"/></svg>
               </button>
@@ -229,6 +233,8 @@
               <div id="photoProgressBar" class="photo-progress-fill"></div>
             </div>
             <div class="photo-meta-group">
+              <button id="btnPhotoFav" class="mini-pill fav-pill" type="button" title="加入看板精選收藏">🤍 收藏</button>
+              <a id="btnPhotoOpenGoogle" class="mini-pill hidden" href="#" target="_blank" rel="noopener noreferrer" title="在 Google 相簿開啟此張按愛心">↗ 相簿</a>
               <button id="btnPhotoMute" class="mini-pill hidden" type="button" title="切換影片靜音／開啟聲音">🔇 靜音</button>
               <button id="btnPhotoShuffle" class="mini-pill active" type="button" title="切換隨機或依序">🔀 隨機</button>
               <span id="photoIntervalLabel" class="mini-pill static">20秒</span>
@@ -275,6 +281,10 @@
       <img class="photo-fg" alt="家庭照片" />
     </div>
     <video id="fsPhotoVideo" class="photo-video hidden" muted autoplay playsinline webkit-playsinline preload="auto"></video>
+    <div class="fs-stage-top-left">
+      <span id="fsPausedBadge" class="photo-paused-badge hidden">⏸ 已暫停輪播</span>
+      <span id="fsPhotoCodeBadge" class="photo-code-badge static hidden">#1</span>
+    </div>
     <div class="fs-hud-bottom">
       <div class="fs-clock-widget">
         <div id="fsClock" class="fs-clock">--:--</div>
@@ -284,8 +294,10 @@
     </div>
     <div id="fsTopControls" class="fs-top-controls">
       <button id="btnFsPrev" class="fs-btn" type="button">◀ 上一張</button>
-      <button id="btnFsPause" class="fs-btn" type="button">⏸ 暫停</button>
+      <button id="btnFsPause" class="fs-btn fs-pause-btn" type="button">⏸ 暫停輪播</button>
       <button id="btnFsNext" class="fs-btn" type="button">下一張 ▶</button>
+      <button id="btnFsFav" class="fs-btn" type="button">🤍 收藏</button>
+      <a id="btnFsOpenGoogle" class="fs-btn hidden" href="#" target="_blank" rel="noopener noreferrer">❤️ Google 相簿 ↗</a>
       <button id="btnFsMute" class="fs-btn hidden" type="button">🔇 靜音</button>
       <button id="btnFsExit" class="fs-btn primary" type="button">✕ 返回看板</button>
     </div>
@@ -419,11 +431,39 @@
     </div>
   </div>
 
+  <!-- ==================== PHOTO FAVORITES & NUMBER JUMP MODAL ==================== -->
+  <div id="photoFavsModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="家庭相簿精選與編號查詢">
+    <div class="modal-box">
+      <header class="modal-header">
+        <h3>家庭相簿精選與編號查詢</h3>
+        <button id="btnClosePhotoFavs" class="modal-close" type="button" aria-label="關閉">✕</button>
+      </header>
+      <div class="modal-body favs-modal-body">
+        <div class="favs-toolbar">
+          <div class="favs-mode-group">
+            <button id="btnPhotoModeAll" class="chip-btn active" type="button">輪播全部相簿</button>
+            <button id="btnPhotoModeFavs" class="chip-btn" type="button">❤️ 只播精選</button>
+          </div>
+          <form id="photoJumpForm" class="photo-jump-form" autocomplete="off">
+            <input id="inputPhotoJump" class="text-input jump-input" type="number" min="1" inputmode="numeric" placeholder="輸入編號如 105" aria-label="跳轉相片編號" />
+            <button id="btnPhotoJump" class="chip-btn accent" type="submit">跳轉</button>
+          </form>
+        </div>
+        <div id="photoJumpStatus" class="s-hint hidden"></div>
+        <div id="photoFavsList" class="photo-favs-list"></div>
+      </div>
+      <footer class="modal-footer">
+        <span class="s-hint" style="margin-right: auto;">點「↗」可至 Google 相簿原生介面按 ❤️ 收藏。</span>
+        <button id="btnClosePhotoFavs2" class="chip-btn" type="button">關閉</button>
+      </footer>
+    </div>
+  </div>
+
   <!-- ==================== SETTINGS MODAL ==================== -->
   <div id="settingsModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
     <div class="modal-box settings-modal-box">
       <header class="modal-header">
-        <h3>看板設定 <span class="version-badge">v2.5</span></h3>
+        <h3>看板設定 <span class="version-badge">v2.6</span></h3>
         <button id="btnCloseSettings" class="modal-close" type="button">✕</button>
       </header>
 
@@ -533,7 +573,7 @@
     </div>
   </div>
 
-  <script src="./holidays-tw.js?v=20261225f"></script>
-  <script src="./app.js?v=20261225f"></script>
+  <script src="./holidays-tw.js?v=20261225g"></script>
+  <script src="./app.js?v=20261225g"></script>
 </body>
 </html>

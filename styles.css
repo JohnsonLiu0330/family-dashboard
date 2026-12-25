@@ -742,6 +742,76 @@ body.is-resizing-h {
   overflow: hidden;
   background: #080b10;
   border: 1px solid rgba(255, 255, 255, 0.06);
+  cursor: pointer;
+}
+
+.photo-stage-top {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  right: 10px;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.fs-stage-top-left {
+  position: absolute;
+  top: max(16px, env(safe-area-inset-top));
+  left: 20px;
+  z-index: 12;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.photo-paused-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 11px;
+  border-radius: var(--radius-pill);
+  background: rgba(245, 176, 65, 0.24);
+  border: 1px solid rgba(245, 176, 65, 0.72);
+  color: #fde68a;
+  font-size: 12px;
+  font-weight: 700;
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.4);
+}
+
+.photo-code-badge {
+  pointer-events: auto;
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: var(--radius-pill);
+  background: rgba(11, 15, 20, 0.72);
+  border: 1px solid rgba(148, 163, 184, 0.34);
+  color: #e2e8f0;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.photo-code-badge:hover {
+  border-color: var(--accent-amber);
+  background: rgba(245, 176, 65, 0.18);
+}
+
+.photo-code-badge.static {
+  pointer-events: none;
+  margin-left: 0;
 }
 
 .photo-layer {
@@ -878,18 +948,19 @@ body.is-resizing-h {
 .photo-controls {
   display: flex;
   align-items: center;
-  gap: 10px;
-  height: 30px;
+  gap: 8px;
+  height: 34px;
   flex-shrink: 0;
 }
 
 .photo-nav-group {
   display: flex;
-  gap: 4px;
+  align-items: center;
+  gap: 5px;
 }
 
 .icon-ctrl {
-  width: 32px;
+  width: 30px;
   height: 30px;
   border-radius: var(--radius-sm);
   border: 1px solid var(--border-subtle);
@@ -902,8 +973,34 @@ body.is-resizing-h {
   justify-content: center;
 }
 
+.pause-pill-btn {
+  height: 32px;
+  padding: 0 13px;
+  border-radius: var(--radius-pill);
+  border: 1px solid rgba(245, 176, 65, 0.45);
+  background: rgba(245, 176, 65, 0.14);
+  color: #fcd34d;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  transition: all 0.15s ease;
+}
+
+.pause-pill-btn.paused {
+  background: var(--accent-amber);
+  border-color: var(--accent-amber);
+  color: #0b0f14;
+  box-shadow: 0 0 14px rgba(245, 176, 65, 0.45);
+}
+
 .photo-progress-track {
   flex: 1;
+  min-width: 28px;
   height: 4px;
   border-radius: 99px;
   background: rgba(148, 163, 184, 0.16);
@@ -920,7 +1017,19 @@ body.is-resizing-h {
 .photo-meta-group {
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.photo-meta-group .mini-pill {
+  text-decoration: none;
+  padding: 0 8px;
+}
+
+.fav-pill.active {
+  background: var(--accent-coral-soft);
+  border-color: rgba(248, 113, 113, 0.55);
+  color: #fca5a5;
 }
 
 /* ==================== RIGHT BOTTOM: LIVE NEWS ==================== */
@@ -1697,6 +1806,8 @@ body.is-resizing-h {
 }
 
 .fs-btn {
+  display: inline-flex;
+  align-items: center;
   height: 36px;
   padding: 0 14px;
   border-radius: var(--radius-pill);
@@ -1708,12 +1819,27 @@ body.is-resizing-h {
   font-family: inherit;
   font-size: 13px;
   font-weight: 500;
+  text-decoration: none;
   cursor: pointer;
 }
 
 .fs-btn.primary {
   border-color: rgba(245, 176, 65, 0.65);
   color: var(--accent-amber);
+}
+
+.fs-pause-btn.paused {
+  background: var(--accent-amber);
+  border-color: var(--accent-amber);
+  color: #0b0f14;
+  font-weight: 700;
+  box-shadow: 0 0 16px rgba(245, 176, 65, 0.45);
+}
+
+.fs-btn.fav-active {
+  background: var(--accent-coral-soft);
+  border-color: rgba(248, 113, 113, 0.55);
+  color: #fca5a5;
 }
 
 /* ==================== NIGHT STANDBY OVERLAY ==================== */
@@ -2419,6 +2545,113 @@ body.is-resizing-h {
   font-family: var(--font-mono);
 }
 
+/* ==================== PHOTO FAVORITES & JUMP MODAL ==================== */
+.favs-modal-body {
+  max-height: 62dvh;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.favs-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+}
+
+.favs-mode-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.favs-mode-group .chip-btn.active {
+  background: var(--accent-amber-soft);
+  border-color: rgba(245, 176, 65, 0.55);
+  color: var(--accent-amber);
+}
+
+.photo-jump-form {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.jump-input {
+  width: 142px;
+  height: 32px;
+  padding: 0 10px;
+  font-size: 13px;
+}
+
+.photo-favs-list {
+  flex: 1;
+  min-height: 120px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-right: 2px;
+}
+
+.fav-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 9px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid var(--border-subtle);
+}
+
+.fav-thumb {
+  width: 64px;
+  height: 48px;
+  border-radius: 7px;
+  object-fit: cover;
+  flex-shrink: 0;
+  background: #0b0f14;
+}
+
+.fav-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.fav-code {
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #fcd34d;
+}
+
+.fav-meta-text {
+  font-size: 12px;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.fav-actions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.fav-actions .mini-pill {
+  text-decoration: none;
+  padding: 0 8px;
+}
+
 /* ==================== VERSION BADGE & RESET LAYOUT ==================== */
 .version-badge {
   display: inline-flex;
@@ -2467,6 +2700,21 @@ body.is-resizing-h {
 .col-media.is-compact .media-actions .chip-btn {
   padding: 0 8px;
   font-size: 11.5px;
+}
+
+.col-media.is-compact .pause-pill-btn {
+  height: 28px;
+  padding: 0 9px;
+  font-size: 11px;
+}
+
+.col-media.is-compact .photo-meta-group .mini-pill {
+  padding: 0 6px;
+  font-size: 10.5px;
+}
+
+.col-media.is-compact #photoIntervalLabel {
+  display: none;
 }
 
 /* ==================== RESPONSIVE FALLBACK (PORTRAIT / SMALL SCREENS) ==================== */

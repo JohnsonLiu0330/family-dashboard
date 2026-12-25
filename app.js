@@ -34,6 +34,7 @@
     photoAlbumsText: '',        // Google 相簿共享連結（一行一個）
     photoInterval: 20,          // seconds
     photoOrder: 'shuffle',      // 'shuffle' | 'sequential'
+    favoritePhotos: [],         // 本機精選收藏（最多 300 筆）
     nightEnabled: true,
     nightStart: '23:00',
     nightEnd: '06:30',
@@ -72,7 +73,11 @@
     gasConnected: false,
 
     // Photos
-    photos: [],                  // [{ id, url, title, album, date, source }]
+    photos: [],                  // [{ id, code, indexInAlbum, albumTotal, url, photoUrl, ... }]
+    photoMeta: null,             // { batchNum, batchSize, albumIndex, albumCount, albumName, totalInAlbum, hasMore, nextCursor }
+    photoBatchLoading: false,
+    photoFavMode: false,
+    lastAlbumsSignature: '',
     photoQueue: [],
     photoPos: 0,
     photoPaused: false,
@@ -123,10 +128,16 @@
       const migratedAlbums =
         parsed.photoAlbumsText ||
         (parsed.photoSharedUrl ? String(parsed.photoSharedUrl).trim() : '');
+      const validFavorites = Array.isArray(parsed.favoritePhotos)
+        ? parsed.favoritePhotos
+            .filter((it) => it && typeof it === 'object' && typeof it.url === 'string' && /^https?:\/\//.test(it.url))
+            .slice(0, 300)
+        : [];
       return {
         ...structuredCloneSafe(DEFAULT_CONFIG),
         ...parsed,
         photoAlbumsText: migratedAlbums,
+        favoritePhotos: validFavorites,
         layout: normalizeLayout(parsed.layout),
         loc1Fallback: { ...DEFAULT_CONFIG.loc1Fallback, ...(parsed.loc1Fallback || {}) },
         loc2: { ...DEFAULT_CONFIG.loc2, ...(parsed.loc2 || {}) },
@@ -885,7 +896,8 @@
         const settleMs = item.mediaType === 'motion' ? 600 : 300;
         state.photoVideoEndTimer = setTimeout(() => {
           if (token !== state.photoPlayToken || state.photoPaused || state.nightActive) return;
-          if (state.photoQueue.length > 1) {
+          const canNextBatch = !state.photoFavMode && !!(state.photoMeta && state.photoMeta.hasMore && config.gasUrl);
+          if (state.photoQueue.length > 1 || canNextBatch) {
             stepPhoto(1);
           } else {
             targetVideo.currentTime = 0;
@@ -924,8 +936,113 @@
     return true;
   }
 
+  function getActivePhotoList() {
+    return state.photoFavMode ? config.favoritePhotos : state.photos;
+  }
+
+  function getCurrentPhotoItem() {
+    const list = getActivePhotoList();
+    if (!list.length || !state.photoQueue.length) return null;
+    const idx = state.photoQueue[state.photoPos];
+    return idx >= 0 && idx < list.length ? list[idx] : null;
+  }
+
+  function findFavoriteIndex(photo) {
+    if (!photo) return -1;
+    return config.favoritePhotos.findIndex((it) => {
+      if (photo.id && it.id && photo.id === it.id) return true;
+      return !!photo.url && it.url === photo.url;
+    });
+  }
+
+  function syncPhotoFavUI() {
+    const count = config.favoritePhotos.length;
+    const countEl = $('photoFavCount');
+    if (countEl) countEl.textContent = String(count);
+
+    const cur = getCurrentPhotoItem();
+    const isFav = !!(cur && findFavoriteIndex(cur) !== -1);
+
+    const btnFav = $('btnPhotoFav');
+    if (btnFav) {
+      btnFav.classList.toggle('active', isFav);
+      btnFav.textContent = isFav ? '❤️ 已收藏' : '🤍 收藏';
+      btnFav.disabled = !cur;
+    }
+    const btnFsFav = $('btnFsFav');
+    if (btnFsFav) {
+      btnFsFav.classList.toggle('fav-active', isFav);
+      btnFsFav.textContent = isFav ? '❤️ 已收藏' : '🤍 收藏';
+      btnFsFav.disabled = !cur;
+    }
+
+    const modeAll = $('btnPhotoModeAll');
+    const modeFavs = $('btnPhotoModeFavs');
+    if (modeAll) modeAll.classList.toggle('active', !state.photoFavMode);
+    if (modeFavs) {
+      modeFavs.classList.toggle('active', state.photoFavMode);
+      modeFavs.textContent = `❤️ 只播精選 (${count})`;
+    }
+  }
+
+  function syncPhotoVideoPauseState() {
+    const v = state.photoActiveVideo;
+    if (!v) return;
+    if (state.photoPaused) {
+      v.pause();
+    } else if (v.ended) {
+      stepPhoto(1);
+    } else {
+      v.play().catch(() => {});
+    }
+  }
+
+  function setPhotoPaused(paused) {
+    state.photoPaused = !!paused;
+    const hasPhotos = getActivePhotoList().length > 0;
+
+    const btn = $('btnPhotoPlayPause');
+    if (btn) {
+      btn.classList.toggle('paused', state.photoPaused);
+      btn.textContent = state.photoPaused ? '▶ 已暫停' : '⏸ 暫停';
+    }
+    const fsBtn = $('btnFsPause');
+    if (fsBtn) {
+      fsBtn.classList.toggle('paused', state.photoPaused);
+      fsBtn.textContent = state.photoPaused ? '▶ 繼續輪播' : '⏸ 暫停輪播';
+    }
+    const badge = $('photoPausedBadge');
+    if (badge) badge.classList.toggle('hidden', !state.photoPaused || !hasPhotos);
+    const fsBadge = $('fsPausedBadge');
+    if (fsBadge) fsBadge.classList.toggle('hidden', !state.photoPaused || !hasPhotos);
+
+    syncPhotoVideoPauseState();
+
+    if (state.photoFullscreen) {
+      if (state.photoPaused) {
+        clearTimeout(state.fsControlsTimer);
+        $('fsTopControls').classList.remove('faded');
+      } else {
+        revealFsControlsTemporarily();
+      }
+    }
+  }
+
+  function formatPhotoCodeLabel(photo, fallbackIdx) {
+    const tot =
+      (photo && photo.albumTotal) ||
+      (state.photoMeta && state.photoMeta.totalInAlbum) ||
+      getActivePhotoList().length ||
+      0;
+    const head = photo && photo.code
+      ? photo.code
+      : (photo && photo.indexInAlbum ? `#${photo.indexInAlbum}` : `#${fallbackIdx + 1}`);
+    return tot > 0 ? `${head} / ${tot}` : head;
+  }
+
   function rebuildPhotoQueue() {
-    const indices = state.photos.map((_, i) => i);
+    const list = getActivePhotoList();
+    const indices = list.map((_, i) => i);
     if (config.photoOrder === 'shuffle') {
       for (let i = indices.length - 1; i > 0; i--) {
         const j = Math.floor(Math.random() * (i + 1));
@@ -937,9 +1054,10 @@
   }
 
   function preloadNextPhoto() {
+    const list = getActivePhotoList();
     if (state.photoQueue.length < 2) return;
     const nextPos = (state.photoPos + 1) % state.photoQueue.length;
-    const nextPhoto = state.photos[state.photoQueue[nextPos]];
+    const nextPhoto = list[state.photoQueue[nextPos]];
     if (nextPhoto && nextPhoto.url) {
       const img = new Image();
       img.src = nextPhoto.url;
@@ -950,9 +1068,94 @@
     stopAllAlbumVideos();
     const empty = $('photoEmptyState');
     const cap = $('photoCaptionBar');
-    $('photoCounter').textContent = '0 / 0';
+    $('photoCounter').textContent = state.photoFavMode ? '❤️ 精選 0 / 0' : '0 / 0';
     empty.classList.remove('hidden');
     cap.classList.add('hidden');
+    const hideIds = [
+      'photoPausedBadge',
+      'photoCodeBadge',
+      'fsPausedBadge',
+      'fsPhotoCodeBadge',
+      'btnPhotoOpenGoogle',
+      'btnFsOpenGoogle',
+      'btnPhotoNextBatch'
+    ];
+    hideIds.forEach((id) => {
+      const el = $(id);
+      if (el) el.classList.add('hidden');
+    });
+    syncPhotoFavUI();
+  }
+
+  async function loadPhotoBatch(cursorObj, targetIndex = 0) {
+    if (state.photoBatchLoading || !config.gasUrl) return false;
+    state.photoBatchLoading = true;
+
+    const btnBatch = $('btnPhotoNextBatch');
+    if (btnBatch) {
+      btnBatch.disabled = true;
+      btnBatch.textContent = '載入中…';
+    }
+
+    try {
+      const params = new URLSearchParams({
+        action: 'photos',
+        token: config.gasToken || ''
+      });
+      const albumUrlsParam = getConfiguredAlbumUrlsParam(config.photoAlbumsText);
+      if (albumUrlsParam) params.set('albumUrls', albumUrlsParam);
+      if (cursorObj) params.set('cursor', JSON.stringify(cursorObj));
+      if (targetIndex > 0) params.set('targetIndex', String(targetIndex));
+
+      const res = await fetch(`${config.gasUrl}?${params.toString()}`);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      if (data.error || !Array.isArray(data.photos)) {
+        throw new Error(data.error || '批次資料格式錯誤');
+      }
+
+      if (!data.photos.length) return false;
+
+      state.photoFavMode = false;
+      state.photos = data.photos;
+      state.photoMeta = data.photoMeta || null;
+      state.lastAlbumsSignature = albumUrlsParam;
+      rebuildPhotoQueue();
+
+      if (targetIndex > 0) {
+        let qPos = state.photoQueue.findIndex(
+          (idx) => state.photos[idx] && state.photos[idx].indexInAlbum === targetIndex
+        );
+        if (qPos === -1) {
+          // 若目標編號超過實際總張數，定位到最接近的一張
+          let bestPos = 0;
+          let bestDiff = Infinity;
+          state.photoQueue.forEach((idx, pos) => {
+            const p = state.photos[idx];
+            const diff = Math.abs((p && p.indexInAlbum ? p.indexInAlbum : 0) - targetIndex);
+            if (diff < bestDiff) {
+              bestDiff = diff;
+              bestPos = pos;
+            }
+          });
+          qPos = bestPos;
+        }
+        state.photoPos = qPos;
+      }
+
+      state.photoElapsed = 0;
+      showCurrentPhoto(true);
+      return true;
+    } catch (e) {
+      console.warn('載入下一批相片失敗：', e);
+      return false;
+    } finally {
+      state.photoBatchLoading = false;
+      if (btnBatch) {
+        btnBatch.disabled = false;
+        btnBatch.textContent = '⏭ 換批';
+      }
+    }
   }
 
   function showCurrentPhoto(immediate = false) {
@@ -961,16 +1164,33 @@
     $('photoProgressBar').style.width = '0%';
     state.photoElapsed = 0;
 
-    if (!state.photos.length) {
+    const list = getActivePhotoList();
+    if (!list.length) {
       renderPhotoEmptyState();
       return;
     }
     $('photoEmptyState').classList.add('hidden');
     $('photoCaptionBar').classList.remove('hidden');
 
-    if (!state.photoQueue.length) rebuildPhotoQueue();
-    const photo = state.photos[state.photoQueue[state.photoPos]];
-    $('photoCounter').textContent = `${state.photoPos + 1} / ${state.photoQueue.length}`;
+    if (!state.photoQueue.length || state.photoQueue.length !== list.length) {
+      rebuildPhotoQueue();
+    }
+    const listIdx = state.photoQueue[state.photoPos];
+    const photo = list[listIdx];
+
+    if (state.photoFavMode) {
+      $('photoCounter').textContent = `❤️ 精選 ${state.photoPos + 1} / ${state.photoQueue.length}`;
+    } else if (state.photoMeta && state.photoMeta.hasMore) {
+      $('photoCounter').textContent = `第${state.photoMeta.batchNum || 1}批 · ${state.photoPos + 1}/${state.photoQueue.length}`;
+    } else {
+      $('photoCounter').textContent = `${state.photoPos + 1} / ${state.photoQueue.length}`;
+    }
+
+    const btnBatch = $('btnPhotoNextBatch');
+    if (btnBatch) {
+      const showBatch = !state.photoFavMode && !!(state.photoMeta && state.photoMeta.hasMore && config.gasUrl);
+      btnBatch.classList.toggle('hidden', !showBatch);
+    }
 
     const src = photo && photo.url ? photo.url : '';
     if (!src) {
@@ -984,8 +1204,39 @@
     const baseAlbum = photo.album || photo.title || 'Google 相簿';
     const captionStr = photo.date ? `${baseAlbum} · ${photo.date}` : baseAlbum;
     $('photoCaptionText').textContent = captionStr;
-    $('photoSourceTag').textContent = 'Google 相簿';
+    $('photoSourceTag').textContent = state.photoFavMode ? '❤️ 看板精選' : 'Google 相簿';
     $('fsCaption').textContent = captionStr;
+
+    const codeLabel = formatPhotoCodeLabel(photo, listIdx);
+    const codeBadge = $('photoCodeBadge');
+    if (codeBadge) {
+      codeBadge.textContent = codeLabel;
+      codeBadge.classList.remove('hidden');
+    }
+    const fsCodeBadge = $('fsPhotoCodeBadge');
+    if (fsCodeBadge) {
+      fsCodeBadge.textContent = codeLabel;
+      fsCodeBadge.classList.remove('hidden');
+    }
+
+    const gUrl = photo.photoUrl && /^https?:\/\//.test(photo.photoUrl) ? photo.photoUrl : '';
+    const inlineGoogle = $('btnPhotoOpenGoogle');
+    if (inlineGoogle) {
+      inlineGoogle.classList.toggle('hidden', !gUrl);
+      if (gUrl) inlineGoogle.href = gUrl;
+    }
+    const fsGoogle = $('btnFsOpenGoogle');
+    if (fsGoogle) {
+      fsGoogle.classList.toggle('hidden', !gUrl);
+      if (gUrl) fsGoogle.href = gUrl;
+    }
+
+    const badge = $('photoPausedBadge');
+    if (badge) badge.classList.toggle('hidden', !state.photoPaused);
+    const fsBadge = $('fsPausedBadge');
+    if (fsBadge) fsBadge.classList.toggle('hidden', !state.photoPaused);
+
+    syncPhotoFavUI();
 
     const mediaBadge = $('photoMediaBadge');
     const isPlayableMedia =
@@ -1062,14 +1313,208 @@
   }
 
   function stepPhoto(delta) {
-    if (!state.photoQueue.length) return;
+    if (!state.photoQueue.length || state.photoBatchLoading) return;
+    if (
+      delta > 0 &&
+      state.photoPos + delta >= state.photoQueue.length &&
+      !state.photoFavMode &&
+      state.photoMeta &&
+      state.photoMeta.hasMore &&
+      state.photoMeta.nextCursor &&
+      config.gasUrl
+    ) {
+      loadPhotoBatch(state.photoMeta.nextCursor).then((ok) => {
+        if (!ok && state.photoQueue.length) {
+          state.photoPos = 0;
+          state.photoElapsed = 0;
+          showCurrentPhoto();
+        }
+      });
+      return;
+    }
     state.photoPos = (state.photoPos + delta + state.photoQueue.length) % state.photoQueue.length;
     state.photoElapsed = 0;
     showCurrentPhoto();
   }
 
+  function toggleCurrentPhotoFavorite() {
+    const photo = getCurrentPhotoItem();
+    if (!photo) return;
+    const existingIdx = findFavoriteIndex(photo);
+    if (existingIdx !== -1) {
+      config.favoritePhotos.splice(existingIdx, 1);
+      saveConfig();
+      if (state.photoFavMode) {
+        if (!config.favoritePhotos.length) {
+          state.photoFavMode = false;
+        }
+        rebuildPhotoQueue();
+        showCurrentPhoto(true);
+      }
+    } else {
+      const snapshot = {
+        id: photo.id || '',
+        code: photo.code || '',
+        indexInAlbum: photo.indexInAlbum || 0,
+        albumTotal: photo.albumTotal || (state.photoMeta && state.photoMeta.totalInAlbum) || 0,
+        albumSlot: photo.albumSlot || 0,
+        url: photo.url,
+        photoUrl: photo.photoUrl || '',
+        mediaType: photo.mediaType || 'photo',
+        durationSec: photo.durationSec || 0,
+        videoUrls: Array.isArray(photo.videoUrls) ? photo.videoUrls : [],
+        title: photo.title || photo.album || '家庭相簿',
+        album: photo.album || '家庭相簿',
+        date: photo.date || '',
+        source: photo.source || 'gphotos'
+      };
+      config.favoritePhotos.unshift(snapshot);
+      if (config.favoritePhotos.length > 300) config.favoritePhotos.length = 300;
+      saveConfig();
+    }
+    syncPhotoFavUI();
+    const modal = $('photoFavsModal');
+    if (modal && !modal.classList.contains('hidden')) {
+      renderPhotoFavsList();
+    }
+  }
+
+  function setPhotoJumpStatus(msg) {
+    const el = $('photoJumpStatus');
+    if (!el) return;
+    if (!msg) {
+      el.textContent = '';
+      el.classList.add('hidden');
+    } else {
+      el.textContent = msg;
+      el.classList.remove('hidden');
+    }
+  }
+
+  function renderPhotoFavsList() {
+    const container = $('photoFavsList');
+    if (!container) return;
+    const favs = config.favoritePhotos;
+    if (!favs.length) {
+      container.innerHTML = '<div class="s-hint" style="padding: 18px 8px; text-align: center;">尚未收藏任何精選相片。輪播到喜歡的照片時，按「🤍 收藏」即可加入清單；或點「↗ 相簿」到 Google 相簿按原生愛心。</div>';
+      return;
+    }
+
+    container.innerHTML = favs.map((it, idx) => {
+      const code = formatPhotoCodeLabel(it, idx);
+      const metaText = `${it.album || '家庭相簿'}${it.date ? ' · ' + it.date : ''}`;
+      const gLink = it.photoUrl && /^https?:\/\//.test(it.photoUrl)
+        ? `<a class="mini-pill" href="${escapeHtml(it.photoUrl)}" target="_blank" rel="noopener noreferrer" data-fav-ext="1" title="在 Google 相簿開啟">↗</a>`
+        : '';
+      return `
+        <div class="fav-row" data-fav-idx="${idx}">
+          <img class="fav-thumb" src="${escapeHtml(it.url)}" alt="${escapeHtml(code)}" loading="lazy" />
+          <div class="fav-info">
+            <div class="fav-code">${escapeHtml(code)}${it.mediaType === 'video' ? ' 🎬' : (it.mediaType === 'motion' ? ' ✨' : '')}</div>
+            <div class="fav-meta-text">${escapeHtml(metaText)}</div>
+          </div>
+          <div class="fav-actions">
+            <button class="mini-pill" type="button" data-fav-play="${idx}">播放</button>
+            ${gLink}
+            <button class="mini-pill" type="button" data-fav-del="${idx}" title="移除精選">✕</button>
+          </div>
+        </div>
+      `;
+    }).join('');
+
+    container.querySelectorAll('[data-fav-play]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const idx = parseInt(btn.dataset.favPlay, 10);
+        if (isNaN(idx) || idx < 0 || idx >= config.favoritePhotos.length) return;
+        state.photoFavMode = true;
+        rebuildPhotoQueue();
+        const qPos = state.photoQueue.indexOf(idx);
+        state.photoPos = qPos !== -1 ? qPos : 0;
+        syncPhotoFavUI();
+        closePhotoFavsModal();
+        if (state.mediaMode !== 'photos') setMediaMode('photos');
+        else showCurrentPhoto(true);
+      });
+    });
+
+    container.querySelectorAll('[data-fav-ext]').forEach((link) => {
+      link.addEventListener('click', () => setPhotoPaused(true));
+    });
+
+    container.querySelectorAll('[data-fav-del]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const idx = parseInt(btn.dataset.favDel, 10);
+        if (isNaN(idx) || idx < 0 || idx >= config.favoritePhotos.length) return;
+        config.favoritePhotos.splice(idx, 1);
+        saveConfig();
+        if (state.photoFavMode) {
+          if (!config.favoritePhotos.length) state.photoFavMode = false;
+          rebuildPhotoQueue();
+          showCurrentPhoto(true);
+        }
+        syncPhotoFavUI();
+        renderPhotoFavsList();
+      });
+    });
+  }
+
+  function openPhotoFavsModal() {
+    setPhotoJumpStatus('');
+    const input = $('inputPhotoJump');
+    if (input) {
+      input.value = '';
+      const tot = state.photoMeta && state.photoMeta.totalInAlbum ? state.photoMeta.totalInAlbum : state.photos.length;
+      input.placeholder = tot > 0 ? `輸入編號（1–${tot}）` : '輸入編號如 105';
+    }
+    syncPhotoFavUI();
+    renderPhotoFavsList();
+    $('photoFavsModal').classList.remove('hidden');
+  }
+
+  function closePhotoFavsModal() {
+    $('photoFavsModal').classList.add('hidden');
+  }
+
+  async function jumpToPhotoNumber(rawVal) {
+    const num = parseInt(String(rawVal || '').trim(), 10);
+    if (!Number.isFinite(num) || num < 1) {
+      setPhotoJumpStatus('請輸入大於 0 的照片編號（例如 105）。');
+      return;
+    }
+
+    const localIdx = state.photos.findIndex((p) => p && p.indexInAlbum === num);
+    if (localIdx !== -1) {
+      state.photoFavMode = false;
+      if (!state.photoQueue.length || state.photoQueue.length !== state.photos.length) {
+        rebuildPhotoQueue();
+      }
+      const qPos = state.photoQueue.indexOf(localIdx);
+      state.photoPos = qPos !== -1 ? qPos : 0;
+      syncPhotoFavUI();
+      closePhotoFavsModal();
+      if (state.mediaMode !== 'photos') setMediaMode('photos');
+      else showCurrentPhoto(true);
+      return;
+    }
+
+    if (!config.gasUrl) {
+      setPhotoJumpStatus(`目前本機批次沒有 #${num}，請先設定 GAS 連線才能跨批查詢。`);
+      return;
+    }
+
+    setPhotoJumpStatus(`正在跨批尋找 #${num}…`);
+    const ok = await loadPhotoBatch(null, num);
+    if (ok) {
+      setPhotoJumpStatus('');
+      closePhotoFavsModal();
+      if (state.mediaMode !== 'photos') setMediaMode('photos');
+    } else {
+      setPhotoJumpStatus(`找不到 #${num}（或請確認 GAS 已更新部署至 v2.6）。`);
+    }
+  }
+
   function openFullscreenPhotoFrame() {
-    if (!state.photos.length) {
+    if (!getActivePhotoList().length) {
       openSettingsModal('photos');
       return;
     }
@@ -1087,7 +1532,7 @@
     if (state.mediaMode === 'youtube' && !state.nightActive) {
       stopAllAlbumVideos();
       mountYoutubeIframe();
-    } else if (state.mediaMode === 'photos' && !state.nightActive && state.photos.length) {
+    } else if (state.mediaMode === 'photos' && !state.nightActive && getActivePhotoList().length) {
       showCurrentPhoto(true);
     }
   }
@@ -1096,14 +1541,18 @@
     const bar = $('fsTopControls');
     bar.classList.remove('faded');
     clearTimeout(state.fsControlsTimer);
+    if (state.photoPaused) return;
     state.fsControlsTimer = setTimeout(() => {
-      if (state.photoFullscreen) bar.classList.add('faded');
+      if (state.photoFullscreen && !state.photoPaused) bar.classList.add('faded');
     }, 4500);
   }
 
   function tickPhotoSlideshow(dtMs) {
     const active = (state.mediaMode === 'photos' || state.photoFullscreen) && !state.nightActive;
-    if (!active || state.photoPaused || state.photoQueue.length < 2) return;
+    const canAdvance =
+      state.photoQueue.length > 1 ||
+      (!state.photoFavMode && !!(state.photoMeta && state.photoMeta.hasMore && config.gasUrl));
+    if (!active || state.photoPaused || state.photoBatchLoading || !canAdvance) return;
     // 影片或原況照片播放中由 video ended 事件決定切換時機
     if (state.photoActiveVideo) return;
 
@@ -1455,25 +1904,43 @@
         await fetchNewsFallback();
       }
 
-      // 3. Family Photo Album（影片播放中不打斷，待下次自然輪換生效）
+      // 3. Family Photo Album（僅在尚未載入或相簿清單異動時更新，避免打斷目前播放批次或已暫停畫面）
       if (Array.isArray(data.photos)) {
-        const prevCount = state.photos.length;
-        const videoPlaying = !!(
-          state.photoActiveVideo &&
-          !state.photoActiveVideo.paused &&
-          !state.photoActiveVideo.ended
-        );
-        state.photos = data.photos;
-        if (!state.photoQueue.length || (prevCount !== data.photos.length && !videoPlaying)) {
-          rebuildPhotoQueue();
-        }
-        if (state.mediaMode === 'photos' || state.photoFullscreen) {
-          if (prevCount === 0 || (prevCount !== data.photos.length && !videoPlaying)) {
-            showCurrentPhoto(prevCount === 0);
+        const albumsChanged = albumUrlsParam !== state.lastAlbumsSignature;
+        const shouldReplace = state.photos.length === 0 || albumsChanged;
+        if (shouldReplace) {
+          const prevCount = state.photos.length;
+          const videoPlaying = !!(
+            state.photoActiveVideo &&
+            !state.photoActiveVideo.paused &&
+            !state.photoActiveVideo.ended
+          );
+          if (!videoPlaying || prevCount === 0 || albumsChanged) {
+            state.photos = data.photos;
+            state.photoMeta = data.photoMeta || null;
+            if (albumsChanged) state.photoFavMode = false;
+            if (!state.photoFavMode) {
+              rebuildPhotoQueue();
+              if (state.mediaMode === 'photos' || state.photoFullscreen) {
+                showCurrentPhoto(prevCount === 0 || albumsChanged);
+              } else {
+                const len = state.photos.length;
+                if (!len) {
+                  $('photoCounter').textContent = '0 / 0';
+                } else if (state.photoMeta && state.photoMeta.hasMore) {
+                  $('photoCounter').textContent = `第${state.photoMeta.batchNum || 1}批 · 1/${len}`;
+                } else {
+                  $('photoCounter').textContent = `1 / ${len}`;
+                }
+                const btnBatch = $('btnPhotoNextBatch');
+                if (btnBatch) {
+                  btnBatch.classList.toggle('hidden', !(state.photoMeta && state.photoMeta.hasMore && config.gasUrl));
+                }
+              }
+            }
           }
-        } else {
-          $('photoCounter').textContent = state.photos.length ? `1 / ${state.photos.length}` : '0 / 0';
         }
+        state.lastAlbumsSignature = albumUrlsParam;
       }
     } catch (e) {
       console.warn('GAS 同步失敗，切換至備援新聞來源：', e);
@@ -1832,9 +2299,12 @@
       const res = await fetch(`${url}?${params.toString()}`);
       const json = await res.json();
       if (json.ok) {
-        if (json.supportsYtSearch) {
+        if (json.supportsPhotoBatch) {
+          const vNote = json.videoCount > 0 ? `，含 ${json.videoCount} 部影片／原況` : '';
+          out.textContent = `✅ 連線成功（GAS v${json.gasVersion || '2.6'} · 支援 YT 搜尋 · 日曆：${json.calendarName || '家庭'} · Google 相簿：${json.albumCount ?? 0} 本共 ${json.photoCount ?? 0} 張（每批 ${json.batchSize || 100} 張${vNote}））`;
+        } else if (json.supportsYtSearch) {
           const vNote = json.videoCount > 0 ? `（含 ${json.videoCount} 部影片／原況）` : '';
-          out.textContent = `✅ 連線成功（GAS v${json.gasVersion || '2.5'} · 支援 YT 搜尋 · 日曆：${json.calendarName || '家庭'} · Google 相簿：${json.albumCount ?? 0} 本共 ${json.photoCount ?? 0} 張${vNote}）`;
+          out.textContent = `⚠️ 連線成功（GAS v${json.gasVersion || '2.5'} · 支援 YT 搜尋 · Google 相簿：${json.albumCount ?? 0} 本共 ${json.photoCount ?? 0} 張${vNote}）；若要啟用整本分批輪換與編號查詢，請部署最新 v2.6 Code.gs`;
         } else {
           out.textContent = `⚠️ 連線成功，但為舊版 GAS（尚未支援 YT 搜尋；日曆：${json.calendarName || '家庭'}），請貼上最新 Code.gs 並部署「新版本」`;
         }
@@ -1847,9 +2317,11 @@
   }
 
   function saveSettingsAndApply() {
+    const prevAlbumsSig = getConfiguredAlbumUrlsParam(config.photoAlbumsText);
     config.gasUrl = $('setGasUrl').value.trim();
     config.gasToken = $('setGasToken').value.trim();
     config.photoAlbumsText = $('setPhotoAlbums').value.trim();
+    const nextAlbumsSig = getConfiguredAlbumUrlsParam(config.photoAlbumsText);
     config.photoInterval = parseInt($('setPhotoInterval').value, 10) || 20;
     config.photoOrder = $('setPhotoOrder').value;
     config.useGps = $('setUseGps').checked;
@@ -1858,6 +2330,15 @@
     config.nightEnabled = $('setNightEnabled').checked;
     config.nightStart = $('setNightStart').value || '23:00';
     config.nightEnd = $('setNightEnd').value || '06:30';
+
+    if (prevAlbumsSig !== nextAlbumsSig) {
+      state.photos = [];
+      state.photoQueue = [];
+      state.photoPos = 0;
+      state.photoMeta = null;
+      state.photoFavMode = false;
+      state.lastAlbumsSignature = '';
+    }
 
     saveConfig();
     closeSettingsModal();
@@ -2136,24 +2617,6 @@
     });
     $('btnPhotoPrev').addEventListener('click', () => stepPhoto(-1));
     $('btnPhotoNext').addEventListener('click', () => stepPhoto(1));
-    const SVG_PLAY = '<svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor"><path d="M5 3l8 5-8 5V3z"/></svg>';
-    const SVG_PAUSE = '<svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor"><rect x="3.5" y="3" width="3" height="10" rx="1"/><rect x="9.5" y="3" width="3" height="10" rx="1"/></svg>';
-    const syncPhotoPauseButtons = () => {
-      $('btnPhotoPlayPause').innerHTML = state.photoPaused ? SVG_PLAY : SVG_PAUSE;
-      $('btnFsPause').textContent = state.photoPaused ? '▶ 繼續' : '⏸ 暫停';
-    };
-
-    const syncPhotoVideoPauseState = () => {
-      const v = state.photoActiveVideo;
-      if (!v) return;
-      if (state.photoPaused) {
-        v.pause();
-      } else if (v.ended) {
-        stepPhoto(1);
-      } else {
-        v.play().catch(() => {});
-      }
-    };
 
     const togglePhotoMute = () => {
       state.photoVideoMuted = !state.photoVideoMuted;
@@ -2166,10 +2629,50 @@
       syncPhotoMuteButtons();
     };
 
+    $('photoStage').addEventListener('click', (e) => {
+      if (e.target.closest('button, a, .photo-empty')) return;
+      if (!getActivePhotoList().length) return;
+      setPhotoPaused(!state.photoPaused);
+    });
     $('btnPhotoPlayPause').addEventListener('click', () => {
-      state.photoPaused = !state.photoPaused;
-      syncPhotoPauseButtons();
-      syncPhotoVideoPauseState();
+      setPhotoPaused(!state.photoPaused);
+    });
+    $('btnPhotoFav').addEventListener('click', toggleCurrentPhotoFavorite);
+    $('btnPhotoOpenGoogle').addEventListener('click', () => setPhotoPaused(true));
+    $('btnPhotoNextBatch').addEventListener('click', () => {
+      if (state.photoMeta && state.photoMeta.hasMore && state.photoMeta.nextCursor) {
+        loadPhotoBatch(state.photoMeta.nextCursor);
+      }
+    });
+    $('btnPhotoFavsModal').addEventListener('click', openPhotoFavsModal);
+    $('photoCodeBadge').addEventListener('click', openPhotoFavsModal);
+    $('btnClosePhotoFavs').addEventListener('click', closePhotoFavsModal);
+    $('btnClosePhotoFavs2').addEventListener('click', closePhotoFavsModal);
+    $('photoFavsModal').addEventListener('click', (e) => {
+      if (e.target === $('photoFavsModal')) closePhotoFavsModal();
+    });
+    $('btnPhotoModeAll').addEventListener('click', () => {
+      state.photoFavMode = false;
+      rebuildPhotoQueue();
+      showCurrentPhoto(true);
+      syncPhotoFavUI();
+      setPhotoJumpStatus('');
+    });
+    $('btnPhotoModeFavs').addEventListener('click', () => {
+      if (!config.favoritePhotos.length) {
+        setPhotoJumpStatus('尚未收藏任何精選相片，請先在輪播時按「🤍 收藏」。');
+        return;
+      }
+      state.photoFavMode = true;
+      rebuildPhotoQueue();
+      showCurrentPhoto(true);
+      syncPhotoFavUI();
+      closePhotoFavsModal();
+      if (state.mediaMode !== 'photos') setMediaMode('photos');
+    });
+    $('photoJumpForm').addEventListener('submit', (e) => {
+      e.preventDefault();
+      jumpToPhotoNumber($('inputPhotoJump').value);
     });
     $('btnPhotoMute').addEventListener('click', togglePhotoMute);
     $('btnPhotoShuffle').addEventListener('click', () => {
@@ -2184,17 +2687,20 @@
 
     // Fullscreen photo overlay controls
     $('photoFrameOverlay').addEventListener('click', (e) => {
-      if (e.target.closest('button')) return;
+      if (e.target.closest('button, a')) return;
       revealFsControlsTemporarily();
     });
     $('btnFsPrev').addEventListener('click', () => { stepPhoto(-1); revealFsControlsTemporarily(); });
     $('btnFsNext').addEventListener('click', () => { stepPhoto(1); revealFsControlsTemporarily(); });
     $('btnFsPause').addEventListener('click', () => {
-      state.photoPaused = !state.photoPaused;
-      syncPhotoPauseButtons();
-      syncPhotoVideoPauseState();
+      setPhotoPaused(!state.photoPaused);
+      if (!state.photoPaused) revealFsControlsTemporarily();
+    });
+    $('btnFsFav').addEventListener('click', () => {
+      toggleCurrentPhotoFavorite();
       revealFsControlsTemporarily();
     });
+    $('btnFsOpenGoogle').addEventListener('click', () => setPhotoPaused(true));
     $('btnFsMute').addEventListener('click', () => {
       togglePhotoMute();
       revealFsControlsTemporarily();
@@ -2304,6 +2810,8 @@
     $('photoIntervalLabel').textContent = `${config.photoInterval}秒`;
     $('btnPhotoShuffle').classList.toggle('active', config.photoOrder === 'shuffle');
     $('btnPhotoShuffle').textContent = config.photoOrder === 'shuffle' ? '🔀 隨機' : '➡️ 依序';
+    syncPhotoFavUI();
+    setPhotoPaused(false);
 
     applyLayout();
     initResizers();
