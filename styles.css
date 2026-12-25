@@ -58,16 +58,16 @@ html, body {
   display: none !important;
 }
 
-/* ==================== MAIN 2-COLUMN DASHBOARD (55% / 45%) ==================== */
+/* ==================== MAIN 2-COLUMN DASHBOARD (63% / 37%) ==================== */
 .dashboard {
   width: 100%;
   height: 100%;
   height: 100dvh;
-  padding: max(10px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right))
-           max(10px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+  padding: max(8px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right))
+           max(8px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
   display: grid;
-  grid-template-columns: 55fr 45fr;
-  gap: 12px;
+  grid-template-columns: 63fr 37fr;
+  gap: 10px;
   overflow: hidden;
 }
 
@@ -75,7 +75,7 @@ html, body {
 .col-right {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 10px;
   min-width: 0;
   min-height: 0;
   height: 100%;
@@ -190,12 +190,12 @@ html, body {
 
 /* ==================== LEFT TOP: HERO MEDIA (YOUTUBE / PHOTOS) ==================== */
 .media-card {
-  flex: 1.38 1 0;
-  padding: 10px 12px 10px;
+  flex: 2.08 1 0;
+  padding: 8px 10px 8px;
 }
 
 .media-header {
-  margin-bottom: 8px;
+  margin-bottom: 6px;
   flex-wrap: nowrap;
 }
 
@@ -268,14 +268,14 @@ html, body {
   display: flex;
   align-items: center;
   gap: 6px;
-  height: 32px;
+  height: 30px;
   flex-shrink: 0;
 }
 
 .yt-search-input {
   flex: 1;
   min-width: 0;
-  height: 32px;
+  height: 30px;
   padding: 0 28px 0 11px;
   border-radius: var(--radius-sm);
   border: 1px solid var(--border-subtle);
@@ -313,7 +313,7 @@ html, body {
 }
 
 .yt-search-btn {
-  height: 32px;
+  height: 30px;
   padding: 0 11px;
   border-radius: var(--radius-sm);
   border: 1px solid rgba(245, 176, 65, 0.42);
@@ -533,7 +533,7 @@ html, body {
 
 .ch-btn {
   flex: 0 0 auto;
-  height: 32px;
+  height: 30px;
   padding: 0 11px;
   border-radius: var(--radius-sm);
   border: 1px solid var(--border-subtle);
@@ -715,7 +715,7 @@ html, body {
   display: flex;
   align-items: center;
   gap: 10px;
-  height: 32px;
+  height: 30px;
   flex-shrink: 0;
 }
 
@@ -762,11 +762,11 @@ html, body {
 /* ==================== LEFT BOTTOM: LIVE NEWS ==================== */
 .news-card {
   flex: 1 1 0;
-  padding: 11px 14px 10px;
+  padding: 9px 12px 8px;
 }
 
 .news-header {
-  margin-bottom: 8px;
+  margin-bottom: 6px;
 }
 
 .news-title-group {
@@ -826,7 +826,7 @@ html, body {
   list-style: none;
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 4px;
   flex: 1;
   min-height: 0;
   overflow-y: auto;
@@ -841,8 +841,8 @@ html, body {
   display: grid;
   grid-template-columns: auto 1fr auto;
   align-items: center;
-  gap: 9px;
-  padding: 7px 10px;
+  gap: 8px;
+  padding: 5.5px 9px;
   border-radius: var(--radius-sm);
   background: rgba(255, 255, 255, 0.028);
   border: 1px solid rgba(148, 163, 184, 0.08);
@@ -877,10 +877,10 @@ html, body {
 }
 
 .news-headline {
-  font-size: 13.5px;
+  font-size: 13px;
   font-weight: 500;
   color: var(--text-primary);
-  line-height: 1.32;
+  line-height: 1.28;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -903,7 +903,7 @@ html, body {
 /* ==================== RIGHT TOP: CLOCK + WEATHER ==================== */
 .clock-weather-card {
   flex: 0 0 auto;
-  padding: 10px 14px 12px;
+  padding: 9px 12px 10px;
 }
 
 .clock-top-bar {
@@ -984,13 +984,13 @@ html, body {
 }
 
 .clock-hm {
-  font-size: 62px;
+  font-size: 54px;
   font-weight: 700;
   color: #f1f5f9;
 }
 
 .clock-sec {
-  font-size: 30px;
+  font-size: 26px;
   font-weight: 600;
   color: var(--accent-amber);
   margin-left: 3px;
@@ -1000,9 +1000,9 @@ html, body {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 4px;
-  font-size: 13.5px;
+  gap: 5px;
+  margin-top: 3px;
+  font-size: 12.5px;
 }
 
 .date-main {
@@ -1032,27 +1032,27 @@ html, body {
 .weather-block {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
 }
 
 .loc-pills {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 7px;
+  gap: 6px;
 }
 
 .loc-pill {
   display: flex;
   align-items: center;
   gap: 5px;
-  height: 30px;
-  padding: 0 10px;
+  height: 28px;
+  padding: 0 8px;
   border-radius: var(--radius-sm);
   border: 1px solid var(--border-subtle);
   background: rgba(255, 255, 255, 0.03);
   color: var(--text-secondary);
   font-family: inherit;
-  font-size: 12px;
+  font-size: 11.5px;
   cursor: pointer;
   min-width: 0;
   transition: all 0.16s ease;
@@ -1099,12 +1099,12 @@ html, body {
 }
 
 .w-icon {
-  font-size: 32px;
+  font-size: 28px;
   line-height: 1;
 }
 
 .w-temp {
-  font-size: 34px;
+  font-size: 30px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   line-height: 1;
@@ -1118,13 +1118,13 @@ html, body {
 }
 
 .w-cond {
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 600;
   color: var(--text-primary);
 }
 
 .w-feels {
-  font-size: 11.5px;
+  font-size: 11px;
   color: var(--text-secondary);
 }
 
@@ -1175,18 +1175,18 @@ html, body {
 .forecast-grid {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
-  gap: 7px;
+  gap: 6px;
 }
 
 .forecast-item {
   background: rgba(255, 255, 255, 0.032);
   border: 1px solid rgba(148, 163, 184, 0.09);
   border-radius: var(--radius-sm);
-  padding: 7px 8px;
+  padding: 6px 5px;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 3px;
+  gap: 2px;
 }
 
 .fc-day {
@@ -1221,7 +1221,7 @@ html, body {
 /* ==================== RIGHT BOTTOM: CALENDAR + FAMILY EVENTS ==================== */
 .calendar-card {
   flex: 1 1 0;
-  padding: 10px 14px 10px;
+  padding: 9px 12px 9px;
 }
 
 .cal-header {
@@ -1231,7 +1231,7 @@ html, body {
 .cal-month-nav {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
 }
 
 .cal-nav-btn {
@@ -1249,9 +1249,9 @@ html, body {
 }
 
 .cal-month-title {
-  font-size: 14px;
+  font-size: 13.5px;
   font-weight: 600;
-  min-width: 84px;
+  min-width: 76px;
   text-align: center;
   font-variant-numeric: tabular-nums;
 }
@@ -1259,8 +1259,8 @@ html, body {
 .cal-legend {
   display: flex;
   align-items: center;
-  gap: 9px;
-  font-size: 11px;
+  gap: 7px;
+  font-size: 10.5px;
   color: var(--text-secondary);
 }
 
@@ -1429,9 +1429,9 @@ html, body {
 
 .event-item {
   display: grid;
-  grid-template-columns: 7px 78px 1fr;
+  grid-template-columns: 7px 66px 1fr;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
   padding: 5px 8px;
   border-radius: 7px;
   background: rgba(255, 255, 255, 0.03);
