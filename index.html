@@ -12,7 +12,7 @@
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/svg+xml" href="./icon.svg" />
   <link rel="apple-touch-icon" href="./icon.svg" />
-  <link rel="stylesheet" href="./styles.css?v=20261225g" />
+  <link rel="stylesheet" href="./styles.css?v=20261225h" />
 </head>
 <body>
   <div id="app" class="dashboard">
@@ -87,6 +87,30 @@
             <div class="forecast-item"><div class="fc-day">明天</div><div class="fc-icon">⛅</div><div class="fc-rain">--%</div><div class="fc-temps">--° / --°</div></div>
             <div class="forecast-item"><div class="fc-day">後天</div><div class="fc-icon">⛅</div><div class="fc-rain">--%</div><div class="fc-temps">--° / --°</div></div>
           </div>
+        </div>
+
+        <div class="divider bus-divider"></div>
+
+        <!-- REAL-TIME BUS SECTION -->
+        <div id="busBlock" class="bus-block" aria-label="公車即時動態">
+          <div class="bus-header">
+            <div class="bus-title-group">
+              <span class="bus-title">🚌 公車</span>
+              <div class="bus-mode-pills">
+                <button id="btnBusModeNearby" class="bus-mode-pill active" type="button">📍 附近</button>
+                <button id="btnBusModeWatch" class="bus-mode-pill hidden" type="button">⭐ 關注</button>
+              </div>
+            </div>
+            <div class="bus-actions">
+              <span id="busUpdatedLabel" class="bus-updated">--</span>
+              <button id="btnBusRefresh" class="bus-icon-btn" type="button" title="更新公車即時動態" aria-label="更新公車">↻</button>
+              <button id="btnBusConfig" class="bus-icon-btn" type="button" title="指定站牌或公車號碼" aria-label="設定公車">🔍</button>
+            </div>
+          </div>
+          <div id="busStopBar" class="bus-stop-bar hidden" aria-label="選擇站牌或篩選"></div>
+          <ul id="busList" class="bus-list">
+            <li class="bus-empty">正在查詢附近公車即時動態…</li>
+          </ul>
         </div>
       </article>
 
@@ -463,7 +487,7 @@
   <div id="settingsModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
     <div class="modal-box settings-modal-box">
       <header class="modal-header">
-        <h3>看板設定 <span class="version-badge">v2.6</span></h3>
+        <h3>看板設定 <span class="version-badge">v2.7</span></h3>
         <button id="btnCloseSettings" class="modal-close" type="button">✕</button>
       </header>
 
@@ -471,6 +495,7 @@
         <button class="s-tab active" data-stab="gas" type="button">☁️ GAS 連線</button>
         <button class="s-tab" data-stab="photos" type="button">🖼️ 家庭相簿</button>
         <button class="s-tab" data-stab="weather" type="button">⛅ 天氣地點</button>
+        <button class="s-tab" data-stab="bus" type="button">🚌 公車動態</button>
         <button class="s-tab" data-stab="youtube" type="button">📺 YouTube</button>
         <button class="s-tab" data-stab="night" type="button">🌙 夜間待機</button>
       </div>
@@ -535,6 +560,31 @@
           <ul id="citySearchResults" class="city-results"></ul>
         </div>
 
+        <!-- TAB: BUS -->
+        <div id="stab-bus" class="s-panel">
+          <p class="s-hint">整合<strong>大臺北公車</strong>官方即時資訊（含臺北市、新北市與 F 系列新巴士），免申請 API 金鑰，白天每 60 秒自動更新、夜間待機自動暫停。</p>
+
+          <div class="s-section-title">已關注站牌／公車（最多 8 筆，儲存後可切換「⭐ 關注」模式）</div>
+          <ul id="busWatchSettingsList" class="bus-watch-list"></ul>
+
+          <label class="field-label" for="setBusNearbyFilter" style="margin-top: 10px;">「附近模式」只看指定公車號碼（選填）</label>
+          <input id="setBusNearbyFilter" class="text-input" type="text" placeholder="例如：214, 綠2, 57（留空則顯示該站全部公車）" />
+
+          <div class="s-section-title" style="margin-top: 14px;">新增指定站牌或公車號碼</div>
+          <div class="bus-picker-tabs" role="tablist">
+            <button id="btnBusPickNearby" class="bus-picker-tab active" type="button">📍 附近站牌</button>
+            <button id="btnBusPickStop" class="bus-picker-tab" type="button">🚏 搜尋站牌</button>
+            <button id="btnBusPickRoute" class="bus-picker-tab" type="button">🚌 搜尋公車</button>
+          </div>
+          <div id="busPickerSearchRow" class="search-row hidden">
+            <input id="inputBusPicker" class="text-input" type="text" placeholder="輸入站牌關鍵字（如：樂華夜市、永平國小）" />
+            <button id="btnBusPickerSearch" class="chip-btn accent" type="button">搜尋</button>
+          </div>
+          <div id="busPickerStatus" class="s-hint hidden"></div>
+          <div id="busRouteDirBar" class="bus-route-dir-bar hidden"></div>
+          <ul id="busPickerResults" class="bus-picker-results"></ul>
+        </div>
+
         <!-- TAB: YOUTUBE -->
         <div id="stab-youtube" class="s-panel">
           <p class="s-hint">管理右上方快捷頻道按鈕，可增刪或恢復預設。</p>
@@ -573,7 +623,7 @@
     </div>
   </div>
 
-  <script src="./holidays-tw.js?v=20261225g"></script>
-  <script src="./app.js?v=20261225g"></script>
+  <script src="./holidays-tw.js?v=20261225h"></script>
+  <script src="./app.js?v=20261225h"></script>
 </body>
 </html>

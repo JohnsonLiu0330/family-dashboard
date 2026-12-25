@@ -8,6 +8,7 @@
   'use strict';
 
   const REFRESH_INTERVAL_MS = 10 * 60 * 1000; // 10 分鐘
+  const BUS_REFRESH_INTERVAL_MS = 60 * 1000;  // 公車動態 60 秒更新
   const NEWS_ROTATE_MS = 15 * 1000;           // 15 秒輪播新聞分類
   const STORAGE_KEY = 'family_dashboard_config_v1';
 
@@ -21,7 +22,7 @@
 
   const DEFAULT_LAYOUT = {
     colLeftPct: 34,
-    leftTopPct: 39,
+    leftTopPct: 52,
     rightTopPct: 70
   };
 
@@ -35,6 +36,10 @@
     photoInterval: 20,          // seconds
     photoOrder: 'shuffle',      // 'shuffle' | 'sequential'
     favoritePhotos: [],         // 本機精選收藏（最多 300 筆）
+    layoutVersion: 2,
+    busMode: 'nearby',          // 'nearby' | 'watch'
+    busNearbyFilter: '',        // 附近模式可選過濾公車號碼（逗號或空白分隔）
+    busWatches: [],             // [{ id, type:'stop'|'route', stopId, stopName, routeId, routeName, destName, routeFilter }]
     nightEnabled: true,
     nightStart: '23:00',
     nightEnd: '06:30',
@@ -57,6 +62,17 @@
     activeLocIdx: 0,             // 0 = current/GPS, 1 = custom loc2
     loc1: { ...config.loc1Fallback, isGps: false },
     weatherData: [null, null],
+
+    // Real-time Bus
+    busItems: [],
+    busNearbyStops: [],
+    busActiveStopId: '',
+    busActiveWatchFilter: 'all',
+    busUpdatedAt: 0,
+    busLoading: false,
+    busError: '',
+    busPickerTab: 'nearby',      // 'nearby' | 'stop' | 'route'
+    busRouteDrill: null,         // { routeId, routeName, desc, goLabel, backLabel, goStops, backStops, dir }
 
     // News
     newsCategory: 'taiwan',      // 'taiwan' | 'intl'
@@ -115,9 +131,30 @@
     const src = raw && typeof raw === 'object' ? raw : {};
     return {
       colLeftPct: clampNumber(src.colLeftPct, 26, 52, DEFAULT_LAYOUT.colLeftPct),
-      leftTopPct: clampNumber(src.leftTopPct, 28, 56, DEFAULT_LAYOUT.leftTopPct),
+      leftTopPct: clampNumber(src.leftTopPct, 34, 68, DEFAULT_LAYOUT.leftTopPct),
       rightTopPct: clampNumber(src.rightTopPct, 42, 82, DEFAULT_LAYOUT.rightTopPct)
     };
+  }
+
+  function normalizeBusWatches(raw) {
+    if (!Array.isArray(raw)) return [];
+    const out = [];
+    for (let i = 0; i < raw.length && out.length < 8; i++) {
+      const it = raw[i];
+      if (!it || typeof it !== 'object' || !it.stopId) continue;
+      const type = it.type === 'route' ? 'route' : 'stop';
+      out.push({
+        id: String(it.id || `bw_${i}_${it.stopId}`),
+        type,
+        stopId: String(it.stopId),
+        stopName: String(it.stopName || it.stopId),
+        routeId: type === 'route' ? String(it.routeId || '') : '',
+        routeName: type === 'route' ? String(it.routeName || '') : '',
+        destName: type === 'route' ? String(it.destName || '') : '',
+        routeFilter: type === 'stop' ? String(it.routeFilter || '') : ''
+      });
+    }
+    return out;
   }
 
   function loadConfig() {
@@ -133,12 +170,22 @@
             .filter((it) => it && typeof it === 'object' && typeof it.url === 'string' && /^https?:\/\//.test(it.url))
             .slice(0, 300)
         : [];
+      const rawLayout = parsed.layout && typeof parsed.layout === 'object' ? { ...parsed.layout } : { ...DEFAULT_LAYOUT };
+      if ((!parsed.layoutVersion || Number(parsed.layoutVersion) < 2) && Number(rawLayout.leftTopPct) <= 42) {
+        rawLayout.leftTopPct = DEFAULT_LAYOUT.leftTopPct;
+      }
+      const validWatches = normalizeBusWatches(parsed.busWatches);
+      const busMode = validWatches.length > 0 && parsed.busMode === 'watch' ? 'watch' : 'nearby';
       return {
         ...structuredCloneSafe(DEFAULT_CONFIG),
         ...parsed,
         photoAlbumsText: migratedAlbums,
         favoritePhotos: validFavorites,
-        layout: normalizeLayout(parsed.layout),
+        layoutVersion: 2,
+        busMode,
+        busNearbyFilter: String(parsed.busNearbyFilter || '').trim(),
+        busWatches: validWatches,
+        layout: normalizeLayout(rawLayout),
         loc1Fallback: { ...DEFAULT_CONFIG.loc1Fallback, ...(parsed.loc1Fallback || {}) },
         loc2: { ...DEFAULT_CONFIG.loc2, ...(parsed.loc2 || {}) },
         ytChannels: Array.isArray(parsed.ytChannels) && parsed.ytChannels.length
@@ -231,6 +278,7 @@
 
     updateFsMeta(now);
     updateSyncCountdownText();
+    updateBusUpdatedLabel();
   }
 
   function updateFsMeta(now) {
@@ -1953,6 +2001,212 @@
     }
   }
 
+  // ==================== REAL-TIME BUS (GREATER TAIPEI VIA GAS) ====================
+  function getBusRouteColorClass(routeName) {
+    const rn = String(routeName || '').trim();
+    if (/^綠/.test(rn)) return 'bus-c-green';
+    if (/^藍/.test(rn)) return 'bus-c-blue';
+    if (/^橘/.test(rn)) return 'bus-c-orange';
+    if (/^紅/.test(rn)) return 'bus-c-red';
+    if (/^棕/.test(rn)) return 'bus-c-brown';
+    if (/^F/i.test(rn)) return 'bus-c-teal';
+    return '';
+  }
+
+  function updateBusUpdatedLabel() {
+    const el = $('busUpdatedLabel');
+    if (!el) return;
+    if (state.busLoading) {
+      el.textContent = '更新中';
+      return;
+    }
+    if (!state.busUpdatedAt) {
+      el.textContent = '--';
+      return;
+    }
+    const diffSec = Math.max(0, Math.floor((Date.now() - state.busUpdatedAt) / 1000));
+    if (diffSec < 10) el.textContent = '剛剛';
+    else if (diffSec < 60) el.textContent = `${diffSec}秒前`;
+    else el.textContent = `${Math.floor(diffSec / 60)}分前`;
+  }
+
+  function renderBusWidget() {
+    const modeNearby = $('btnBusModeNearby');
+    const modeWatch = $('btnBusModeWatch');
+    const stopBar = $('busStopBar');
+    const listEl = $('busList');
+    if (!listEl) return;
+
+    const hasWatches = config.busWatches.length > 0;
+    if (modeWatch) modeWatch.classList.toggle('hidden', !hasWatches);
+    if (!hasWatches && config.busMode === 'watch') config.busMode = 'nearby';
+    const isWatch = config.busMode === 'watch' && hasWatches;
+    if (modeNearby) modeNearby.classList.toggle('active', !isWatch);
+    if (modeWatch) modeWatch.classList.toggle('active', isWatch);
+
+    // Stop selector / watch filter bar
+    if (stopBar) {
+      if (isWatch && config.busWatches.length > 1) {
+        stopBar.classList.remove('hidden');
+        const pills = [
+          `<button class="bus-stop-chip ${state.busActiveWatchFilter === 'all' ? 'active' : ''}" type="button" data-bw-filter="all">全部 (${config.busWatches.length})</button>`
+        ].concat(
+          config.busWatches.map((w) => {
+            const label = w.type === 'route'
+              ? `${w.routeName}·${w.stopName.replace(/\[.*?\]/g, '')}`
+              : w.stopName.replace(/\[向(.)\]/, '($1)');
+            return `<button class="bus-stop-chip ${state.busActiveWatchFilter === w.id ? 'active' : ''}" type="button" data-bw-filter="${escapeHtml(w.id)}">${escapeHtml(label)}</button>`;
+          })
+        );
+        stopBar.innerHTML = pills.join('');
+        stopBar.querySelectorAll('[data-bw-filter]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            state.busActiveWatchFilter = btn.dataset.bwFilter;
+            renderBusWidget();
+          });
+        });
+      } else if (!isWatch && !config.busNearbyFilter.trim() && state.busNearbyStops.length > 0) {
+        stopBar.classList.remove('hidden');
+        stopBar.innerHTML = state.busNearbyStops.slice(0, 6).map((s) => {
+          const active = s.stopId === state.busActiveStopId;
+          const distTxt = Number.isFinite(s.distance) ? ` ${s.distance}m` : '';
+          return `<button class="bus-stop-chip ${active ? 'active' : ''}" type="button" data-bus-sid="${escapeHtml(s.stopId)}">${escapeHtml(s.stopName)}${distTxt}</button>`;
+        }).join('');
+        stopBar.querySelectorAll('[data-bus-sid]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            state.busActiveStopId = btn.dataset.busSid;
+            renderBusWidget();
+            refreshBusRealtime(false);
+          });
+        });
+      } else {
+        stopBar.classList.add('hidden');
+        stopBar.innerHTML = '';
+      }
+    }
+
+    if (!config.gasUrl) {
+      listEl.innerHTML = `
+        <li class="bus-empty">
+          <span>尚未連結 GAS API（免金鑰讀取雙北即時公車）</span>
+          <button id="btnBusSetupGas" class="mini-pill active" type="button">前往設定連線</button>
+        </li>`;
+      const setupBtn = $('btnBusSetupGas');
+      if (setupBtn) setupBtn.addEventListener('click', () => openSettingsModal('gas'));
+      return;
+    }
+
+    if (state.busError) {
+      listEl.innerHTML = `<li class="bus-empty"><span>${escapeHtml(state.busError)}</span></li>`;
+      return;
+    }
+
+    if (!state.busUpdatedAt && state.busLoading) {
+      listEl.innerHTML = `<li class="bus-empty"><span>正在查詢雙北公車即時動態…</span></li>`;
+      return;
+    }
+
+    let visible = state.busItems;
+    if (isWatch && state.busActiveWatchFilter !== 'all') {
+      visible = state.busItems.filter((it) => it.watchId === state.busActiveWatchFilter);
+    }
+
+    if (!visible.length) {
+      const hint = isWatch
+        ? '目前關注清單暫無班次資料，可點 🔍 調整關注項目'
+        : (config.busNearbyFilter.trim()
+            ? `附近 400 公尺內找不到「${escapeHtml(config.busNearbyFilter)}」`
+            : '附近站牌暫無即時班次，可點 🔍 指定站牌或公車');
+      listEl.innerHTML = `<li class="bus-empty"><span>${hint}</span></li>`;
+      return;
+    }
+
+    listEl.innerHTML = visible.map((it) => {
+      const colorCls = getBusRouteColorClass(it.routeName);
+      const etaCls =
+        it.statusLevel === 'soon' ? 'eta-soon'
+        : it.statusLevel === 'near' ? 'eta-near'
+        : it.statusLevel === 'normal' ? 'eta-normal'
+        : it.statusLevel === 'sched' ? 'eta-sched'
+        : 'eta-none';
+      const accIcon = it.lowFloor ? ' ♿' : '';
+      const destText = `${it.dest || '行經班次'}${accIcon}`;
+      const subText = (isWatch || config.busNearbyFilter.trim()) ? (it.stopName || '') : '';
+      return `
+        <li class="bus-row">
+          <span class="bus-route-badge ${colorCls}">${escapeHtml(it.routeName)}</span>
+          <div class="bus-info">
+            <span class="bus-dest">${escapeHtml(destText)}</span>
+            ${subText ? `<span class="bus-stop-sub">${escapeHtml(subText)}</span>` : ''}
+          </div>
+          <span class="bus-eta ${etaCls}">${escapeHtml(it.statusText || '尚未發車')}</span>
+        </li>`;
+    }).join('');
+  }
+
+  async function refreshBusRealtime(silent = false) {
+    if (!config.gasUrl) {
+      state.busError = '';
+      renderBusWidget();
+      return;
+    }
+    if (state.busLoading) return;
+    state.busLoading = true;
+    const btnRef = $('btnBusRefresh');
+    if (btnRef) btnRef.classList.add('spinning');
+    if (!silent) updateBusUpdatedLabel();
+
+    try {
+      const isWatch = config.busMode === 'watch' && config.busWatches.length > 0;
+      const params = new URLSearchParams({
+        action: 'bus',
+        token: config.gasToken || '',
+        mode: isWatch ? 'watch' : 'nearby',
+        lat: String(state.loc1.lat || 25.0080),
+        lon: String(state.loc1.lon || 121.5150),
+        range: '400'
+      });
+      if (isWatch) {
+        params.set('watches', JSON.stringify(config.busWatches));
+      } else {
+        if (config.busNearbyFilter.trim()) {
+          params.set('routeFilter', config.busNearbyFilter.trim());
+        } else if (state.busActiveStopId) {
+          params.set('activeStopId', state.busActiveStopId);
+        }
+      }
+
+      const res = await fetch(`${config.gasUrl}?${params.toString()}`);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      if (data.error) throw new Error(data.error);
+      if (!Array.isArray(data.items)) {
+        state.busError = '請先更新部署 GAS 至 v2.7 即可啟用雙北公車即時動態';
+        return;
+      }
+
+      state.busItems = data.items;
+      if (Array.isArray(data.nearbyStops) && !isWatch) {
+        state.busNearbyStops = data.nearbyStops;
+      }
+      if (!isWatch && data.activeStopId) {
+        state.busActiveStopId = data.activeStopId;
+      }
+      state.busUpdatedAt = Date.now();
+      state.busError = '';
+    } catch (e) {
+      console.warn('公車動態更新失敗：', e);
+      if (!state.busItems.length) {
+        state.busError = `公車資料暫時無法讀取（${String(e.message || e).slice(0, 36)}）`;
+      }
+    } finally {
+      state.busLoading = false;
+      if (btnRef) btnRef.classList.remove('spinning');
+      renderBusWidget();
+      updateBusUpdatedLabel();
+    }
+  }
+
   async function refreshAllData() {
     const dot = $('syncDot');
     const txt = $('syncText');
@@ -1962,7 +2216,7 @@
 
     try {
       await detectGpsLocation();
-      await Promise.allSettled([refreshWeather(), syncFromGas()]);
+      await Promise.allSettled([refreshWeather(), syncFromGas(), refreshBusRealtime(true)]);
     } finally {
       state.nextRefreshAt = Date.now() + REFRESH_INTERVAL_MS;
       delete txt.dataset.busy;
@@ -2143,6 +2397,7 @@
     } else if ((state.mediaMode === 'photos' || state.photoFullscreen) && getActivePhotoList().length) {
       showCurrentPhoto(true);
     }
+    refreshBusRealtime(true);
   }
 
   function checkNightStandbySchedule() {
@@ -2171,6 +2426,326 @@
   // ==================== SETTINGS & CITY SEARCH ====================
   let pendingLoc2 = { ...config.loc2 };
   let pendingChannels = [];
+  let pendingBusWatches = [];
+
+  function setBusPickerStatus(msg) {
+    const el = $('busPickerStatus');
+    if (!el) return;
+    if (!msg) {
+      el.textContent = '';
+      el.classList.add('hidden');
+    } else {
+      el.textContent = msg;
+      el.classList.remove('hidden');
+    }
+  }
+
+  function renderBusWatchSettingsList() {
+    const ul = $('busWatchSettingsList');
+    if (!ul) return;
+    if (!pendingBusWatches.length) {
+      ul.innerHTML = `<li class="s-hint" style="padding: 8px 6px;">尚未指定站牌或公車（目前預設自動顯示「附近站牌」）。可從下方挑選最多 8 筆常搭站牌或公車號碼。</li>`;
+      return;
+    }
+    ul.innerHTML = pendingBusWatches.map((w, idx) => {
+      const title = w.type === 'route'
+        ? `🚌 ${w.routeName} · ${w.stopName}`
+        : `🚏 ${w.stopName}`;
+      const sub = w.type === 'route'
+        ? (w.destName || '指定公車路線')
+        : '整站牌監控（右側可選填只看哪幾路公車）';
+      const filterInput = w.type === 'stop'
+        ? `<input class="bus-watch-filter" type="text" data-bw-fidx="${idx}" value="${escapeHtml(w.routeFilter || '')}" placeholder="只看公車如 214, 綠2" />`
+        : '';
+      return `
+        <li class="bus-watch-row">
+          <div class="bus-watch-main">
+            <span class="bus-watch-title">${escapeHtml(title)}</span>
+            <span class="bus-watch-sub">${escapeHtml(sub)}</span>
+          </div>
+          ${filterInput}
+          <button class="mini-pill" type="button" data-bw-del="${idx}" title="移除">✕</button>
+        </li>`;
+    }).join('');
+
+    ul.querySelectorAll('[data-bw-fidx]').forEach((inp) => {
+      inp.addEventListener('input', () => {
+        const i = parseInt(inp.dataset.bwFidx, 10);
+        if (pendingBusWatches[i]) pendingBusWatches[i].routeFilter = inp.value;
+      });
+    });
+    ul.querySelectorAll('[data-bw-del]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const i = parseInt(btn.dataset.bwDel, 10);
+        if (i >= 0 && i < pendingBusWatches.length) {
+          pendingBusWatches.splice(i, 1);
+          renderBusWatchSettingsList();
+        }
+      });
+    });
+  }
+
+  function addPendingBusWatch(entry) {
+    if (pendingBusWatches.length >= 8) {
+      setBusPickerStatus('最多可關注 8 筆站牌／公車，請先移除不需要的項目。');
+      return false;
+    }
+    const dup = pendingBusWatches.some((w) =>
+      w.type === entry.type &&
+      w.stopId === entry.stopId &&
+      (entry.type === 'route' ? w.routeId === entry.routeId : true)
+    );
+    if (dup) {
+      setBusPickerStatus('此項目已在關注清單中。');
+      return false;
+    }
+    pendingBusWatches.push({
+      id: `bw_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
+      type: entry.type,
+      stopId: String(entry.stopId),
+      stopName: String(entry.stopName || entry.stopId),
+      routeId: entry.type === 'route' ? String(entry.routeId || '') : '',
+      routeName: entry.type === 'route' ? String(entry.routeName || '') : '',
+      destName: entry.type === 'route' ? String(entry.destName || '') : '',
+      routeFilter: ''
+    });
+    renderBusWatchSettingsList();
+    setBusPickerStatus(`已加入關注：「${entry.type === 'route' ? `${entry.routeName} · ` : ''}${entry.stopName}」，按下方「儲存設定並更新」即生效。`);
+    return true;
+  }
+
+  function renderBusStopPickerRows(items) {
+    const ul = $('busPickerResults');
+    if (!ul) return;
+    if (!items.length) {
+      ul.innerHTML = `<li class="event-empty">找不到符合條件的站牌</li>`;
+      return;
+    }
+    ul.innerHTML = items.map((s, idx) => {
+      const distStr = Number.isFinite(s.distance) ? ` · ${s.distance}m` : '';
+      const routesStr = Array.isArray(s.routes) && s.routes.length ? `行經：${s.routes.join('、')}` : '雙北公車站牌';
+      return `
+        <li class="bus-pick-row">
+          <div class="bus-pick-main">
+            <span class="bus-pick-title">${escapeHtml(s.stopName)}${escapeHtml(distStr)}</span>
+            <span class="bus-pick-sub">${escapeHtml(routesStr)}</span>
+          </div>
+          <button class="mini-pill active" type="button" data-bp-addstop="${idx}">+ 關注</button>
+        </li>`;
+    }).join('');
+    ul.querySelectorAll('[data-bp-addstop]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const s = items[parseInt(btn.dataset.bpAddstop, 10)];
+        if (s) addPendingBusWatch({ type: 'stop', stopId: s.stopId, stopName: s.stopName });
+      });
+    });
+  }
+
+  function renderBusRouteStopsDrill() {
+    const drill = state.busRouteDrill;
+    const dirBar = $('busRouteDirBar');
+    const ul = $('busPickerResults');
+    if (!drill || !dirBar || !ul) return;
+
+    const hasBack = Array.isArray(drill.backStops) && drill.backStops.length > 0;
+    dirBar.classList.remove('hidden');
+    dirBar.innerHTML = `
+      <button id="btnBusDrillBack" class="mini-pill" type="button">← 返回路線</button>
+      <button id="btnBusDrillGo" class="mini-pill ${drill.dir === 0 ? 'active' : ''}" type="button">${escapeHtml(drill.goLabel || '去程')}</button>
+      ${hasBack ? `<button id="btnBusDrillRet" class="mini-pill ${drill.dir === 1 ? 'active' : ''}" type="button">${escapeHtml(drill.backLabel || '返程')}</button>` : ''}
+    `;
+    $('btnBusDrillBack').addEventListener('click', () => {
+      state.busRouteDrill = null;
+      dirBar.classList.add('hidden');
+      runBusPickerSearch();
+    });
+    $('btnBusDrillGo').addEventListener('click', () => {
+      drill.dir = 0;
+      renderBusRouteStopsDrill();
+    });
+    if (hasBack) {
+      $('btnBusDrillRet').addEventListener('click', () => {
+        drill.dir = 1;
+        renderBusRouteStopsDrill();
+      });
+    }
+
+    const rawStops = drill.dir === 1 && hasBack ? drill.backStops : (drill.goStops || []);
+    const sortedByDist = rawStops
+      .slice()
+      .filter((s) => Number.isFinite(s.distanceM) && s.distanceM < 99999)
+      .sort((a, b) => a.distanceM - b.distanceM);
+    const nearestIds = new Set(sortedByDist.slice(0, 3).map((s) => s.stopId));
+    const ordered = sortedByDist.slice(0, 3).concat(rawStops.filter((s) => !nearestIds.has(s.stopId)));
+
+    ul.innerHTML = ordered.map((s, idx) => {
+      const isNear = nearestIds.has(s.stopId);
+      const distTxt = Number.isFinite(s.distanceM) && s.distanceM < 99999 ? `${s.distanceM}m` : '';
+      return `
+        <li class="bus-pick-row">
+          <div class="bus-pick-main">
+            <span class="bus-pick-title">
+              ${isNear ? '<span class="bus-nearest-badge">★ 離家最近</span>' : ''}
+              ${escapeHtml(s.stopName)}
+            </span>
+            <span class="bus-pick-sub">第 ${s.seq} 站 · ${escapeHtml(s.dest || '')}${distTxt ? ` · ${distTxt}` : ''}</span>
+          </div>
+          <button class="mini-pill active" type="button" data-bp-addroute="${idx}">+ 關注</button>
+        </li>`;
+    }).join('');
+
+    ul.querySelectorAll('[data-bp-addroute]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const s = ordered[parseInt(btn.dataset.bpAddroute, 10)];
+        if (s) {
+          addPendingBusWatch({
+            type: 'route',
+            stopId: s.stopId,
+            stopName: s.stopName,
+            routeId: drill.routeId,
+            routeName: drill.routeName,
+            destName: s.dest || drill.desc || ''
+          });
+        }
+      });
+    });
+  }
+
+  async function openBusRouteStopsPicker(routeId, routeName, desc) {
+    const gasUrl = ($('setGasUrl') && $('setGasUrl').value.trim()) || config.gasUrl;
+    const gasToken = ($('setGasToken') && $('setGasToken').value.trim()) || config.gasToken;
+    if (!gasUrl) {
+      setBusPickerStatus('請先至「☁️ GAS 連線」填入網址與 Token。');
+      return;
+    }
+    setBusPickerStatus(`正在載入 ${routeName} 沿線站牌…`);
+    try {
+      const params = new URLSearchParams({
+        action: 'busRouteStops',
+        token: gasToken || '',
+        routeId,
+        lat: String(state.loc1.lat || 25.0080),
+        lon: String(state.loc1.lon || 121.5150)
+      });
+      const res = await fetch(`${gasUrl}?${params.toString()}`);
+      const data = await res.json();
+      if (!data.ok) throw new Error(data.error || '讀取失敗');
+      state.busRouteDrill = {
+        routeId: data.routeId || routeId,
+        routeName: data.routeName || routeName,
+        desc: desc || '',
+        goLabel: data.goLabel || '去程',
+        backLabel: data.backLabel || '返程',
+        goStops: data.goStops || [],
+        backStops: data.backStops || [],
+        dir: 0
+      };
+      setBusPickerStatus(`選擇「${routeName}」要關注的站牌（已自動將離目前位置最近的站牌排在最上方）。`);
+      renderBusRouteStopsDrill();
+    } catch (e) {
+      setBusPickerStatus(`無法載入路線站序：${String(e.message || e)}`);
+    }
+  }
+
+  async function runBusPickerSearch() {
+    const tab = state.busPickerTab;
+    const ul = $('busPickerResults');
+    const dirBar = $('busRouteDirBar');
+    if (dirBar) dirBar.classList.add('hidden');
+    state.busRouteDrill = null;
+    if (!ul) return;
+
+    const gasUrl = ($('setGasUrl') && $('setGasUrl').value.trim()) || config.gasUrl;
+    const gasToken = ($('setGasToken') && $('setGasToken').value.trim()) || config.gasToken;
+    if (!gasUrl) {
+      setBusPickerStatus('請先至「☁️ GAS 連線」填入你的 v2.7 GAS 網址與 Token。');
+      ul.innerHTML = '';
+      return;
+    }
+
+    const q = $('inputBusPicker') ? $('inputBusPicker').value.trim() : '';
+    if (tab !== 'nearby' && !q) {
+      setBusPickerStatus(tab === 'route' ? '請輸入公車號碼（例如：214、綠2、F523）。' : '請輸入站牌關鍵字（例如：樂華夜市、永平國小）。');
+      ul.innerHTML = '';
+      return;
+    }
+
+    setBusPickerStatus(tab === 'nearby' ? '正在搜尋附近站牌…' : `搜尋「${q}」中…`);
+    ul.innerHTML = `<li class="event-empty">查詢中…</li>`;
+
+    try {
+      const params = new URLSearchParams({
+        action: 'busSearch',
+        token: gasToken || '',
+        type: tab,
+        lat: String(state.loc1.lat || 25.0080),
+        lon: String(state.loc1.lon || 121.5150)
+      });
+      if (tab !== 'nearby') params.set('q', q);
+
+      const res = await fetch(`${gasUrl}?${params.toString()}`);
+      const data = await res.json();
+      if (data.error) throw new Error(data.error);
+      if (!Array.isArray(data.items)) {
+        setBusPickerStatus('請先更新部署 GAS 至 v2.7 即可使用公車搜尋。');
+        ul.innerHTML = '';
+        return;
+      }
+
+      if (tab === 'route') {
+        setBusPickerStatus(data.items.length ? `找到 ${data.items.length} 條路線，請點「選站牌 ›」挑選要盯的站牌。` : '找不到符合的公車路線。');
+        if (!data.items.length) {
+          ul.innerHTML = `<li class="event-empty">找不到「${escapeHtml(q)}」相關公車路線</li>`;
+          return;
+        }
+        ul.innerHTML = data.items.map((r, idx) => `
+          <li class="bus-pick-row">
+            <div class="bus-pick-main">
+              <span class="bus-pick-title"><span class="bus-route-badge ${getBusRouteColorClass(r.routeName)}">${escapeHtml(r.routeName)}</span></span>
+              <span class="bus-pick-sub">${escapeHtml(r.desc || '雙北公車路線')}</span>
+            </div>
+            <button class="mini-pill active" type="button" data-bp-route="${idx}">選站牌 ›</button>
+          </li>`).join('');
+        ul.querySelectorAll('[data-bp-route]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const r = data.items[parseInt(btn.dataset.bpRoute, 10)];
+            if (r) openBusRouteStopsPicker(r.routeId, r.routeName, r.desc);
+          });
+        });
+      } else {
+        setBusPickerStatus(data.items.length ? `找到 ${data.items.length} 個站牌，點「+ 關注」加入上方清單。` : '找不到符合的站牌。');
+        renderBusStopPickerRows(data.items);
+      }
+    } catch (e) {
+      setBusPickerStatus(`查詢失敗：${String(e.message || e)}`);
+      ul.innerHTML = '';
+    }
+  }
+
+  function switchBusPickerTab(tab) {
+    state.busPickerTab = tab;
+    state.busRouteDrill = null;
+    if ($('btnBusPickNearby')) $('btnBusPickNearby').classList.toggle('active', tab === 'nearby');
+    if ($('btnBusPickStop')) $('btnBusPickStop').classList.toggle('active', tab === 'stop');
+    if ($('btnBusPickRoute')) $('btnBusPickRoute').classList.toggle('active', tab === 'route');
+    if ($('busRouteDirBar')) $('busRouteDirBar').classList.add('hidden');
+
+    const row = $('busPickerSearchRow');
+    const inp = $('inputBusPicker');
+    if (row) row.classList.toggle('hidden', tab === 'nearby');
+    if (inp) {
+      inp.value = '';
+      inp.placeholder = tab === 'route'
+        ? '輸入公車號碼（如：214、綠2、藍41、F523）'
+        : '輸入站牌關鍵字（如：樂華夜市、永平國小）';
+    }
+    if (tab === 'nearby') {
+      runBusPickerSearch();
+    } else {
+      setBusPickerStatus('');
+      if ($('busPickerResults')) $('busPickerResults').innerHTML = '';
+    }
+  }
 
   function openSettingsModal(initialTab = 'gas') {
     $('setGasUrl').value = config.gasUrl || '';
@@ -2186,6 +2761,12 @@
     updateLoc2Preview();
     $('inputSearchCity').value = '';
     $('citySearchResults').innerHTML = '';
+
+    pendingBusWatches = structuredCloneSafe(config.busWatches || []);
+    if ($('setBusNearbyFilter')) $('setBusNearbyFilter').value = config.busNearbyFilter || '';
+    renderBusWatchSettingsList();
+    state.busRouteDrill = null;
+    if ($('busRouteDirBar')) $('busRouteDirBar').classList.add('hidden');
 
     pendingChannels = structuredCloneSafe(config.ytChannels);
     renderYtSettingsList();
@@ -2209,6 +2790,9 @@
     document.querySelectorAll('.s-panel').forEach((panel) => {
       panel.classList.toggle('active', panel.id === `stab-${tabName}`);
     });
+    if (tabName === 'bus') {
+      switchBusPickerTab(state.busPickerTab || 'nearby');
+    }
   }
 
   function updateLoc2Preview() {
@@ -2303,12 +2887,15 @@
       const res = await fetch(`${url}?${params.toString()}`);
       const json = await res.json();
       if (json.ok) {
-        if (json.supportsPhotoBatch) {
+        if (json.supportsBus) {
           const vNote = json.videoCount > 0 ? `，含 ${json.videoCount} 部影片／原況` : '';
-          out.textContent = `✅ 連線成功（GAS v${json.gasVersion || '2.6'} · 支援 YT 搜尋 · 日曆：${json.calendarName || '家庭'} · Google 相簿：${json.albumCount ?? 0} 本共 ${json.photoCount ?? 0} 張（每批 ${json.batchSize || 100} 張${vNote}））`;
+          out.textContent = `✅ 連線成功（GAS v${json.gasVersion || '2.7'} · 公車即時 · YT 搜尋 · 日曆：${json.calendarName || '家庭'} · Google 相簿：${json.albumCount ?? 0} 本共 ${json.photoCount ?? 0} 張（每批 ${json.batchSize || 100} 張${vNote}））`;
+        } else if (json.supportsPhotoBatch) {
+          const vNote = json.videoCount > 0 ? `，含 ${json.videoCount} 部影片／原況` : '';
+          out.textContent = `⚠️ 連線成功（GAS v${json.gasVersion || '2.6'} · 支援 YT 搜尋 · Google 相簿：${json.albumCount ?? 0} 本共 ${json.photoCount ?? 0} 張（每批 ${json.batchSize || 100} 張${vNote}））；若要啟用雙北公車即時動態，請部署最新 v2.7 Code.gs`;
         } else if (json.supportsYtSearch) {
           const vNote = json.videoCount > 0 ? `（含 ${json.videoCount} 部影片／原況）` : '';
-          out.textContent = `⚠️ 連線成功（GAS v${json.gasVersion || '2.5'} · 支援 YT 搜尋 · Google 相簿：${json.albumCount ?? 0} 本共 ${json.photoCount ?? 0} 張${vNote}）；若要啟用整本分批輪換與編號查詢，請部署最新 v2.6 Code.gs`;
+          out.textContent = `⚠️ 連線成功（GAS v${json.gasVersion || '2.5'} · 支援 YT 搜尋 · Google 相簿：${json.albumCount ?? 0} 本共 ${json.photoCount ?? 0} 張${vNote}）；若要啟用整本分批輪換與雙北公車即時動態，請部署最新 v2.7 Code.gs`;
         } else {
           out.textContent = `⚠️ 連線成功，但為舊版 GAS（尚未支援 YT 搜尋；日曆：${json.calendarName || '家庭'}），請貼上最新 Code.gs 並部署「新版本」`;
         }
@@ -2322,6 +2909,7 @@
 
   function saveSettingsAndApply() {
     const prevAlbumsSig = getConfiguredAlbumUrlsParam(config.photoAlbumsText);
+    const prevWatchCount = (config.busWatches || []).length;
     config.gasUrl = $('setGasUrl').value.trim();
     config.gasToken = $('setGasToken').value.trim();
     config.photoAlbumsText = $('setPhotoAlbums').value.trim();
@@ -2330,6 +2918,15 @@
     config.photoOrder = $('setPhotoOrder').value;
     config.useGps = $('setUseGps').checked;
     config.loc2 = { ...pendingLoc2 };
+    config.busNearbyFilter = $('setBusNearbyFilter') ? $('setBusNearbyFilter').value.trim() : '';
+    config.busWatches = normalizeBusWatches(pendingBusWatches);
+    if (prevWatchCount === 0 && config.busWatches.length > 0) {
+      config.busMode = 'watch';
+    } else if (config.busWatches.length === 0) {
+      config.busMode = 'nearby';
+    }
+    state.busActiveWatchFilter = 'all';
+    state.busActiveStopId = '';
     config.ytChannels = pendingChannels.length ? pendingChannels : structuredCloneSafe(DEFAULT_CHANNELS);
     config.nightEnabled = $('setNightEnabled').checked;
     config.nightStart = $('setNightStart').value || '23:00';
@@ -2355,6 +2952,7 @@
     if (state.currentChannelIdx >= config.ytChannels.length) state.currentChannelIdx = 0;
     renderChannelBar();
     rebuildPhotoQueue();
+    renderBusWidget();
     checkNightStandbySchedule();
     refreshAllData();
   }
@@ -2790,6 +3388,46 @@
     $('inputSearchCity').addEventListener('keydown', (e) => {
       if (e.key === 'Enter') searchCityForLoc2();
     });
+
+    // Real-time bus widget & picker controls
+    if ($('btnBusModeNearby')) {
+      $('btnBusModeNearby').addEventListener('click', () => {
+        config.busMode = 'nearby';
+        state.busActiveWatchFilter = 'all';
+        saveConfig();
+        renderBusWidget();
+        refreshBusRealtime(false);
+      });
+    }
+    if ($('btnBusModeWatch')) {
+      $('btnBusModeWatch').addEventListener('click', () => {
+        if (!config.busWatches.length) return;
+        config.busMode = 'watch';
+        state.busActiveWatchFilter = 'all';
+        saveConfig();
+        renderBusWidget();
+        refreshBusRealtime(false);
+      });
+    }
+    if ($('btnBusRefresh')) {
+      $('btnBusRefresh').addEventListener('click', () => refreshBusRealtime(false));
+    }
+    if ($('btnBusConfig')) {
+      $('btnBusConfig').addEventListener('click', () => openSettingsModal('bus'));
+    }
+    if ($('btnBusPickNearby')) $('btnBusPickNearby').addEventListener('click', () => switchBusPickerTab('nearby'));
+    if ($('btnBusPickStop')) $('btnBusPickStop').addEventListener('click', () => switchBusPickerTab('stop'));
+    if ($('btnBusPickRoute')) $('btnBusPickRoute').addEventListener('click', () => switchBusPickerTab('route'));
+    if ($('btnBusPickerSearch')) $('btnBusPickerSearch').addEventListener('click', runBusPickerSearch);
+    if ($('inputBusPicker')) {
+      $('inputBusPicker').addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          runBusPickerSearch();
+        }
+      });
+    }
+
     $('btnResetYtChannels').addEventListener('click', () => {
       pendingChannels = structuredCloneSafe(DEFAULT_CHANNELS);
       renderYtSettingsList();
@@ -2823,6 +3461,7 @@
     renderChannelBar();
     renderCalendar();
     renderUpcomingEvents();
+    renderBusWidget();
     tickClock();
     checkNightStandbySchedule();
     if (!state.nightActive) {
@@ -2847,6 +3486,13 @@
 
     // 2-minute gentle burn-in drift in night standby
     setInterval(driftNightClock, 2 * 60 * 1000);
+
+    // 60-second real-time bus sync (paused in night standby / hidden tab)
+    setInterval(() => {
+      if (!state.nightActive && !document.hidden && config.gasUrl) {
+        refreshBusRealtime(true);
+      }
+    }, BUS_REFRESH_INTERVAL_MS);
 
     // 10-minute full cloud data sync
     setInterval(refreshAllData, REFRESH_INTERVAL_MS);

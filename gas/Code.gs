@@ -7,13 +7,14 @@
  *   2. 抓取台灣即時新聞官方 RSS（中央社 CNA、公視 PTS、科技新報 TechNews）
  *   3. 直接讀取多本 Google 相簿共享連結（支援自動翻頁整本讀取、每批傳送、影片／原況照片識別與精準編號；無需檔案空間存取權限）
  *   4. YouTube 關鍵字搜尋（官方 YouTube Data API v3 → Innertube JSON → 網頁解析三層自動備援）
- *   5. 所有端點均須驗證 SECRET_TOKEN，確保個資絕不外洩至公開網頁
+ *   5. 雙北公車即時動態（家裡附近站牌／指定站牌／指定公車號碼，整合大臺北公車官方即時資訊）
+ *   6. 所有端點均須驗證 SECRET_TOKEN，確保個資絕不外洩至公開網頁
  *
  * 部署後請將 Web App 網址 (/exec) 與下方的 SECRET_TOKEN 填入 iPad 看板左上角 ⚙️ 設定。
  * ============================================================================
  */
 
-const GAS_VERSION = '2.6';
+const GAS_VERSION = '2.7';
 
 // ★★★ 請修改以下設定 ★★★
 const CONFIG = {
@@ -94,6 +95,7 @@ function doGet(e) {
         gasVersion: GAS_VERSION,
         supportsYtSearch: true,
         supportsPhotoBatch: true,
+        supportsBus: true,
         calendarFound: !!cal,
         calendarName: cal ? cal.getName() : '未找到「' + CONFIG.CALENDAR_NAME + '」',
         albumCount: albumUrls.length,
@@ -127,6 +129,18 @@ function doGet(e) {
       const q = String(params.q || '').trim();
       if (!q) return jsonResponse({ ok: true, gasVersion: GAS_VERSION, query: '', source: 'none', items: [] });
       return jsonResponse(searchYoutubeVideos(q));
+    }
+
+    if (action === 'bus') {
+      return jsonResponse(handleBusAction(params));
+    }
+
+    if (action === 'busSearch') {
+      return jsonResponse(handleBusSearch(params));
+    }
+
+    if (action === 'busRouteStops') {
+      return jsonResponse(handleBusRouteStops(params));
     }
 
     // 預設 action === 'all'
@@ -1196,4 +1210,781 @@ function fetchYoutubeSearchWeb(q) {
     return { items: [], debug: 'webErr:' + String(err && err.message ? err.message : err).slice(0, 60) };
   }
 }
+
+// ==================== 5. 雙北公車即時動態 (大臺北公車 ebus.gov.taipei) ====================
+const EBUS_ORIGIN = 'https://ebus.gov.taipei';
+const EBUS_UA = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36';
+
+function decodeHtmlEntitiesSimple(str) {
+  return String(str || '')
+    .replace(/&quot;/g, '"')
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&#39;/g, "'");
+}
+
+function haversineMeters(lat1, lon1, lat2, lon2) {
+  const a1 = Number(lat1);
+  const o1 = Number(lon1);
+  const a2 = Number(lat2);
+  const o2 = Number(lon2);
+  if (!isFinite(a1) || !isFinite(o1) || !isFinite(a2) || !isFinite(o2)) return 999999;
+  const R = 6371000;
+  const toRad = Math.PI / 180;
+  const dLat = (a2 - a1) * toRad;
+  const dLon = (o2 - o1) * toRad;
+  const sinLat = Math.sin(dLat / 2);
+  const sinLon = Math.sin(dLon / 2);
+  const h = sinLat * sinLat + Math.cos(a1 * toRad) * Math.cos(a2 * toRad) * sinLon * sinLon;
+  return Math.round(R * 2 * Math.atan2(Math.sqrt(h), Math.sqrt(Math.max(0, 1 - h))));
+}
+
+function formatBusEta(etaRaw, nextDepTime) {
+  const eta = Number(etaRaw);
+  const dep = String(nextDepTime || '').trim();
+  if (isFinite(eta) && eta >= 0 && eta <= 180) {
+    return { statusText: '進站中', statusLevel: 'soon', sortKey: Math.max(0, eta) };
+  }
+  if (isFinite(eta) && eta > 180 && eta < 65500) {
+    return {
+      statusText: Math.floor(eta / 60) + ' 分',
+      statusLevel: eta <= 600 ? 'near' : 'normal',
+      sortKey: eta
+    };
+  }
+  if (eta === 65531) return { statusText: '客滿', statusLevel: 'none', sortKey: 91000 };
+  if (eta === 65529 || eta === -5) return { statusText: '等待發車', statusLevel: 'sched', sortKey: 89000 };
+  if (eta === 65534 || eta === -3) return { statusText: '末班已過', statusLevel: 'none', sortKey: 94000 };
+  if (eta === 65533 || eta === -2) return { statusText: '交管不停', statusLevel: 'none', sortKey: 93000 };
+  if (eta === 65532 || eta === -4) return { statusText: '今日未營運', statusLevel: 'none', sortKey: 95000 };
+  if (eta === 65530) return { statusText: '查無資料', statusLevel: 'none', sortKey: 96000 };
+
+  const depMatch = dep.match(/^(\d{1,2}):(\d{2})$/);
+  if (depMatch) {
+    const mins = parseInt(depMatch[1], 10) * 60 + parseInt(depMatch[2], 10);
+    return { statusText: dep + ' 發車', statusLevel: 'sched', sortKey: 80000 + mins };
+  }
+  return { statusText: '尚未發車', statusLevel: 'none', sortKey: 90000 };
+}
+
+function getEbusSession(forceRefresh) {
+  const cache = CacheService.getScriptCache();
+  const cacheKey = 'ebus_sess_v1';
+  if (!forceRefresh) {
+    const cached = cache.get(cacheKey);
+    if (cached) {
+      try {
+        const parsed = JSON.parse(cached);
+        if (parsed && parsed.cookie && parsed.token) return parsed;
+      } catch (e) {}
+    }
+  }
+
+  const resp = UrlFetchApp.fetch(EBUS_ORIGIN + '/Query/NearBus', {
+    muteHttpExceptions: true,
+    followRedirects: true,
+    headers: {
+      'User-Agent': EBUS_UA,
+      'Accept-Language': 'zh-TW,zh;q=0.9,en;q=0.8'
+    }
+  });
+  const allHeaders = typeof resp.getAllHeaders === 'function' ? resp.getAllHeaders() : (resp.getHeaders() || {});
+  let rawCookies = allHeaders['Set-Cookie'] || allHeaders['set-cookie'] || [];
+  if (!Array.isArray(rawCookies)) rawCookies = [String(rawCookies)];
+
+  const cookieMap = {};
+  for (let i = 0; i < rawCookies.length; i++) {
+    const part = String(rawCookies[i] || '').split(';')[0].trim();
+    const eq = part.indexOf('=');
+    if (eq > 0) {
+      cookieMap[part.slice(0, eq).trim()] = part.slice(eq + 1).trim();
+    }
+  }
+  const cookieParts = [];
+  for (const name in cookieMap) {
+    cookieParts.push(name + '=' + cookieMap[name]);
+  }
+  const cookieHeader = cookieParts.join('; ');
+
+  const html = resp.getContentText('UTF-8') || '';
+  const tokMatch =
+    html.match(/name="__RequestVerificationToken"[^>]*value="([^"]+)"/i) ||
+    html.match(/value="([^"]+)"[^>]*name="__RequestVerificationToken"/i);
+  const token = tokMatch ? tokMatch[1] : '';
+
+  const sess = { cookie: cookieHeader, token: token };
+  if (sess.cookie && sess.token) {
+    try { cache.put(cacheKey, JSON.stringify(sess), 1200); } catch (e) {}
+  }
+  return sess;
+}
+
+function buildEbusFormBody(token, fields) {
+  const parts = [
+    '__RequestVerificationToken=' + encodeURIComponent(token || ''),
+    'X-Requested-With=XMLHttpRequest'
+  ];
+  if (fields) {
+    for (const k in fields) {
+      parts.push(encodeURIComponent(k) + '=' + encodeURIComponent(String(fields[k])));
+    }
+  }
+  return parts.join('&');
+}
+
+function ebusPost(path, fields, allowRetry) {
+  const sess = getEbusSession(false);
+  const resp = UrlFetchApp.fetch(EBUS_ORIGIN + path, {
+    method: 'post',
+    muteHttpExceptions: true,
+    contentType: 'application/x-www-form-urlencoded; charset=UTF-8',
+    headers: {
+      'Cookie': sess.cookie,
+      'X-Requested-With': 'XMLHttpRequest',
+      'User-Agent': EBUS_UA,
+      'Accept-Language': 'zh-TW,zh;q=0.9,en;q=0.8'
+    },
+    payload: buildEbusFormBody(sess.token, fields)
+  });
+
+  const code = resp.getResponseCode();
+  const text = resp.getContentText('UTF-8') || '';
+  const isTokenError =
+    code !== 200 ||
+    (text.indexOf('<!DOCTYPE') !== -1 && text.indexOf('__RequestVerificationToken') !== -1);
+
+  if (isTokenError && allowRetry !== false) {
+    const fresh = getEbusSession(true);
+    return UrlFetchApp.fetch(EBUS_ORIGIN + path, {
+      method: 'post',
+      muteHttpExceptions: true,
+      contentType: 'application/x-www-form-urlencoded; charset=UTF-8',
+      headers: {
+        'Cookie': fresh.cookie,
+        'X-Requested-With': 'XMLHttpRequest',
+        'User-Agent': EBUS_UA,
+        'Accept-Language': 'zh-TW,zh;q=0.9,en;q=0.8'
+      },
+      payload: buildEbusFormBody(fresh.token, fields)
+    });
+  }
+  return resp;
+}
+
+function fetchNearbyStopsEbus(lat, lon, range) {
+  const r = Math.min(800, Math.max(100, Math.round(Number(range) || 400)));
+  const cache = CacheService.getScriptCache();
+  const cacheKey = makeCacheKey('ebus_near_v1_', Number(lat).toFixed(3) + ',' + Number(lon).toFixed(3) + ',' + r);
+  const cached = cache.get(cacheKey);
+  if (cached) {
+    try { return JSON.parse(cached); } catch (e) {}
+  }
+
+  const resp = ebusPost('/Query/StopsByCoords', {
+    lat: String(lat),
+    lng: String(lon),
+    range: String(r)
+  }, true);
+
+  let stops = [];
+  if (resp.getResponseCode() === 200) {
+    const html = resp.getContentText('UTF-8') || '';
+    const m = html.match(/data-untrustedinput="([^"]+)"/i);
+    if (m && m[1] && m[1] !== 'null') {
+      try {
+        const rawArr = JSON.parse(decodeHtmlEntitiesSimple(m[1]));
+        if (Array.isArray(rawArr)) {
+          stops = rawArr.map(function (s) {
+            return {
+              stopId: String(s.StopId || ''),
+              stopName: String(s.StopName || ''),
+              lat: Number(s.StopLat) || 0,
+              lon: Number(s.StopLng) || 0,
+              distance: Math.round(Number(s.distance) || 0)
+            };
+          }).filter(function (s) { return !!s.stopId; });
+          stops.sort(function (a, b) { return a.distance - b.distance; });
+        }
+      } catch (e) {}
+    }
+  }
+
+  if (!stops.length && r < 750) {
+    return fetchNearbyStopsEbus(lat, lon, 800);
+  }
+
+  if (stops.length) {
+    try { cache.put(cacheKey, JSON.stringify(stops), 1800); } catch (e) {}
+  }
+  return stops;
+}
+
+function getStopStaticMeta(stopId) {
+  const sid = String(stopId || '').trim();
+  if (!sid) return { stopId: '', stopName: '', routes: [] };
+
+  const cache = CacheService.getScriptCache();
+  const cacheKey = 'ebus_smeta_v1_' + sid;
+  const cached = cache.get(cacheKey);
+  if (cached) {
+    try { return JSON.parse(cached); } catch (e) {}
+  }
+
+  let meta = { stopId: sid, stopName: sid, routes: [] };
+  try {
+    const resp = UrlFetchApp.fetch(EBUS_ORIGIN + '/Stop/RoutesOfStop?Stopid=' + encodeURIComponent(sid), {
+      muteHttpExceptions: true,
+      followRedirects: true,
+      headers: {
+        'User-Agent': EBUS_UA,
+        'Accept-Language': 'zh-TW,zh;q=0.9,en;q=0.8'
+      }
+    });
+    if (resp.getResponseCode() === 200) {
+      const html = resp.getContentText('UTF-8') || '';
+      const marker = 'var myJsonString = JSON.stringify(';
+      const mIdx = html.indexOf(marker);
+      let parsedFromJson = false;
+      if (mIdx !== -1) {
+        const jsonText = extractBalancedJson(html, mIdx + marker.length);
+        if (jsonText) {
+          try {
+            const obj = JSON.parse(jsonText);
+            meta.stopName = String(obj.Name || sid).trim();
+            const rList = Array.isArray(obj.RoutesNumber) ? obj.RoutesNumber : [];
+            meta.routes = rList.map(function (r) {
+              const dir = Number(r.StopDirection) || 0;
+              const destRaw = dir === 1 ? r.BeginStop : r.LastStop;
+              return {
+                routeId: String(r.UniRouteId || '').trim(),
+                routeName: String(r.Name || '').trim(),
+                dir: dir,
+                dest: destRaw ? '往 ' + String(destRaw).trim() : ''
+              };
+            }).filter(function (r) { return !!r.routeId && !!r.routeName; });
+            parsedFromJson = meta.routes.length > 0;
+          } catch (je) {}
+        }
+      }
+
+      if (!parsedFromJson) {
+        const titleM = html.match(/class="routelist-text"[^>]*>([\s\S]*?)<\/p>/i);
+        if (titleM) meta.stopName = titleM[1].replace(/<[^>]+>/g, '').trim() || sid;
+        const ulM = html.match(/<ul class="auto-list-pool routelist-list-pool">([\s\S]*?)<\/ul>/i);
+        if (ulM) {
+          const liRe = /<li>([\s\S]*?)<\/li>/gi;
+          let m;
+          const rows = [];
+          while ((m = liRe.exec(ulM[1])) !== null) {
+            const blk = m[1];
+            const ridM = blk.match(/name="item\.UniRouteId"[^>]*value="([^"]+)"/i);
+            const dirM = blk.match(/name="item\.StopDirection"[^>]*value="([^"]+)"/i);
+            const busM = blk.match(/class="auto-list-routelist-bus"[^>]*>([\s\S]*?)<\/p>/i);
+            const plcM = blk.match(/class="auto-list-routelist-place"[^>]*>([\s\S]*?)<\/p>/i);
+            if (ridM && busM) {
+              rows.push({
+                routeId: ridM[1].trim(),
+                routeName: busM[1].replace(/<[^>]+>/g, '').trim(),
+                dir: dirM ? parseInt(dirM[1], 10) || 0 : 0,
+                dest: plcM ? plcM[1].replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim() : ''
+              });
+            }
+          }
+          meta.routes = rows;
+        }
+      }
+    }
+  } catch (e) {}
+
+  if (meta.routes.length) {
+    try { cache.put(cacheKey, JSON.stringify(meta), 21600); } catch (e) {}
+  }
+  return meta;
+}
+
+function parseEbusStatusPayload(text) {
+  let parsed = JSON.parse(text);
+  if (typeof parsed === 'string') parsed = JSON.parse(parsed);
+  return Array.isArray(parsed) ? parsed : [];
+}
+
+function fetchStopStatusesBatch(stopIds) {
+  const uniqueIds = [];
+  const seen = {};
+  for (let i = 0; i < (stopIds || []).length; i++) {
+    const sid = String(stopIds[i] || '').trim();
+    if (!sid || seen[sid]) continue;
+    seen[sid] = true;
+    uniqueIds.push(sid);
+  }
+
+  const resultMap = {};
+  const cache = CacheService.getScriptCache();
+  const missing = [];
+
+  for (let i = 0; i < uniqueIds.length; i++) {
+    const sid = uniqueIds[i];
+    const cached = cache.get('ebus_slive_v1_' + sid);
+    if (cached) {
+      try {
+        resultMap[sid] = JSON.parse(cached);
+        continue;
+      } catch (e) {}
+    }
+    missing.push(sid);
+  }
+
+  if (!missing.length) return resultMap;
+
+  const fetchBatch = function (ids, sess) {
+    const reqs = ids.map(function (sid) {
+      return {
+        url: EBUS_ORIGIN + '/Stop/StopStatusOfStop?stopid=' + encodeURIComponent(sid),
+        method: 'post',
+        muteHttpExceptions: true,
+        contentType: 'application/x-www-form-urlencoded; charset=UTF-8',
+        headers: {
+          'Cookie': sess.cookie,
+          'X-Requested-With': 'XMLHttpRequest',
+          'User-Agent': EBUS_UA,
+          'Accept-Language': 'zh-TW,zh;q=0.9,en;q=0.8'
+        },
+        payload: buildEbusFormBody(sess.token, {})
+      };
+    });
+    return UrlFetchApp.fetchAll(reqs);
+  };
+
+  let sess = getEbusSession(false);
+  let resps = [];
+  try {
+    resps = fetchBatch(missing, sess);
+  } catch (e) {
+    resps = [];
+  }
+
+  const retryIds = [];
+  for (let i = 0; i < missing.length; i++) {
+    const sid = missing[i];
+    const resp = resps[i];
+    let ok = false;
+    if (resp && resp.getResponseCode() === 200) {
+      try {
+        const arr = parseEbusStatusPayload(resp.getContentText('UTF-8') || '');
+        resultMap[sid] = arr;
+        try { cache.put('ebus_slive_v1_' + sid, JSON.stringify(arr), 20); } catch (ce) {}
+        ok = true;
+      } catch (pe) {}
+    }
+    if (!ok) retryIds.push(sid);
+  }
+
+  if (retryIds.length) {
+    try {
+      const fresh = getEbusSession(true);
+      const retryResps = fetchBatch(retryIds, fresh);
+      for (let i = 0; i < retryIds.length; i++) {
+        const sid = retryIds[i];
+        const resp = retryResps[i];
+        if (resp && resp.getResponseCode() === 200) {
+          try {
+            const arr = parseEbusStatusPayload(resp.getContentText('UTF-8') || '');
+            resultMap[sid] = arr;
+            try { cache.put('ebus_slive_v1_' + sid, JSON.stringify(arr), 20); } catch (ce) {}
+          } catch (pe) {
+            resultMap[sid] = [];
+          }
+        } else {
+          resultMap[sid] = [];
+        }
+      }
+    } catch (e) {
+      for (let i = 0; i < retryIds.length; i++) resultMap[retryIds[i]] = [];
+    }
+  }
+
+  return resultMap;
+}
+
+function splitBusFilterTokens(raw) {
+  return String(raw || '')
+    .split(/[,，、\s]+/)
+    .map(function (t) { return t.trim().toUpperCase(); })
+    .filter(function (t) { return t.length > 0; });
+}
+
+function routeMatchesFilterTokens(routeName, tokens) {
+  if (!tokens || !tokens.length) return true;
+  const rn = String(routeName || '').trim().toUpperCase();
+  for (let i = 0; i < tokens.length; i++) {
+    const tk = tokens[i];
+    if (rn === tk || rn.indexOf(tk) === 0) return true;
+  }
+  return false;
+}
+
+function buildStopArrivalItems(meta, statuses, routeFilterTokens, specificRouteId, specificRouteName) {
+  const routes = meta && Array.isArray(meta.routes) ? meta.routes : [];
+  const live = Array.isArray(statuses) ? statuses : [];
+  const out = [];
+
+  for (let i = 0; i < routes.length; i++) {
+    const r = routes[i];
+    if (specificRouteId) {
+      if (r.routeId !== specificRouteId) continue;
+    } else if (specificRouteName) {
+      if (String(r.routeName || '').trim().toUpperCase() !== String(specificRouteName).trim().toUpperCase()) continue;
+    } else if (routeFilterTokens && routeFilterTokens.length) {
+      if (!routeMatchesFilterTokens(r.routeName, routeFilterTokens)) continue;
+    }
+
+    let matched = null;
+    for (let j = 0; j < live.length; j++) {
+      const s = live[j];
+      if (s.UniRouteId === r.routeId && (Number(s.RouteDirect) === -1 || Number(s.RouteDirect) === r.dir)) {
+        matched = s;
+        break;
+      }
+    }
+    if (!matched) {
+      for (let j = 0; j < live.length; j++) {
+        if (live[j].UniRouteId === r.routeId) {
+          matched = live[j];
+          break;
+        }
+      }
+    }
+
+    const etaRaw = matched ? matched.ETA : 65535;
+    const nextDep = matched ? String(matched.NextDepTime || '').trim() : '';
+    const formatted = formatBusEta(etaRaw, nextDep);
+
+    out.push({
+      routeId: r.routeId,
+      routeName: r.routeName,
+      stopId: meta.stopId,
+      stopName: meta.stopName,
+      dest: r.dest || '',
+      etaSec: (isFinite(Number(etaRaw)) && Number(etaRaw) >= 0 && Number(etaRaw) < 65500) ? Number(etaRaw) : -1,
+      statusText: formatted.statusText,
+      statusLevel: formatted.statusLevel,
+      nextDepTime: nextDep,
+      busLicense: matched ? String(matched.BusLicense || '') : '',
+      lowFloor: !!(matched && Number(matched.BusType) === 2),
+      sortKey: formatted.sortKey
+    });
+  }
+  return out;
+}
+
+function handleBusAction(params) {
+  const mode = String(params.mode || 'nearby') === 'watch' ? 'watch' : 'nearby';
+  const lat = parseFloat(params.lat) || 25.0080;
+  const lon = parseFloat(params.lon) || 121.5150;
+  const range = parseInt(params.range, 10) || 400;
+  const requestedStopId = String(params.activeStopId || '').trim();
+  const filterTokens = splitBusFilterTokens(params.routeFilter);
+
+  let watches = [];
+  if (params.watches) {
+    try {
+      const parsed = JSON.parse(String(params.watches));
+      if (Array.isArray(parsed)) watches = parsed.slice(0, 8);
+    } catch (e) {
+      watches = [];
+    }
+  }
+
+  let items = [];
+  let nearbyStops = [];
+  let activeStopId = '';
+  let activeStopName = '';
+
+  if (mode === 'watch' && watches.length) {
+    const stopIds = [];
+    const seenSid = {};
+    for (let i = 0; i < watches.length; i++) {
+      const sid = String((watches[i] && watches[i].stopId) || '').trim();
+      if (sid && !seenSid[sid]) {
+        seenSid[sid] = true;
+        stopIds.push(sid);
+      }
+    }
+
+    const metaMap = {};
+    for (let i = 0; i < stopIds.length; i++) {
+      metaMap[stopIds[i]] = getStopStaticMeta(stopIds[i]);
+    }
+    const statusMap = fetchStopStatusesBatch(stopIds);
+
+    const dedupe = {};
+    for (let i = 0; i < watches.length; i++) {
+      const w = watches[i] || {};
+      const sid = String(w.stopId || '').trim();
+      if (!sid || !metaMap[sid]) continue;
+      const built = w.type === 'route'
+        ? buildStopArrivalItems(
+            metaMap[sid],
+            statusMap[sid] || [],
+            null,
+            String(w.routeId || '').trim(),
+            String(w.routeName || '').trim()
+          )
+        : buildStopArrivalItems(
+            metaMap[sid],
+            statusMap[sid] || [],
+            splitBusFilterTokens(w.routeFilter),
+            '',
+            ''
+          );
+      for (let j = 0; j < built.length; j++) {
+        const it = built[j];
+        const key = it.stopId + '|' + it.routeId + '|' + it.dest;
+        if (!dedupe[key]) {
+          dedupe[key] = true;
+          it.watchId = String(w.id || '');
+          items.push(it);
+        }
+      }
+    }
+  } else {
+    nearbyStops = fetchNearbyStopsEbus(lat, lon, range);
+    if (filterTokens.length && !requestedStopId && nearbyStops.length) {
+      const scanStops = nearbyStops.slice(0, 4);
+      const scanIds = scanStops.map(function (s) { return s.stopId; });
+      const statusMap = fetchStopStatusesBatch(scanIds);
+      const dedupe = {};
+      for (let i = 0; i < scanIds.length; i++) {
+        const sid = scanIds[i];
+        const meta = getStopStaticMeta(sid);
+        const built = buildStopArrivalItems(meta, statusMap[sid] || [], filterTokens, '', '');
+        for (let j = 0; j < built.length; j++) {
+          const it = built[j];
+          const key = it.stopId + '|' + it.routeId + '|' + it.dest;
+          if (!dedupe[key]) {
+            dedupe[key] = true;
+            items.push(it);
+          }
+        }
+      }
+      activeStopName = '附近符合條件站牌';
+    } else if (nearbyStops.length) {
+      const matchRequested = requestedStopId && nearbyStops.some(function (s) { return s.stopId === requestedStopId; });
+      const targetStop = matchRequested
+        ? nearbyStops.filter(function (s) { return s.stopId === requestedStopId; })[0]
+        : nearbyStops[0];
+      activeStopId = targetStop.stopId;
+      activeStopName = targetStop.stopName;
+      const meta = getStopStaticMeta(activeStopId);
+      const statusMap = fetchStopStatusesBatch([activeStopId]);
+      items = buildStopArrivalItems(meta, statusMap[activeStopId] || [], filterTokens, '', '');
+    }
+  }
+
+  items.sort(function (a, b) {
+    if (a.sortKey !== b.sortKey) return a.sortKey - b.sortKey;
+    return String(a.routeName || '').localeCompare(String(b.routeName || ''), 'zh-Hant');
+  });
+
+  return {
+    ok: true,
+    gasVersion: GAS_VERSION,
+    updatedAt: new Date().toISOString(),
+    mode: mode,
+    nearbyStops: nearbyStops.slice(0, 8),
+    activeStopId: activeStopId,
+    activeStopName: activeStopName,
+    items: items
+  };
+}
+
+function attachStopRoutePreviews(stops, limitCount) {
+  const n = Math.min(stops.length, limitCount || 6);
+  for (let i = 0; i < n; i++) {
+    const meta = getStopStaticMeta(stops[i].stopId);
+    const seenR = {};
+    const preview = [];
+    for (let j = 0; j < meta.routes.length && preview.length < 6; j++) {
+      const rn = meta.routes[j].routeName;
+      if (rn && !seenR[rn]) {
+        seenR[rn] = true;
+        preview.push(rn);
+      }
+    }
+    stops[i].routes = preview;
+  }
+  return stops;
+}
+
+function handleBusSearch(params) {
+  const type = String(params.type || 'stop').trim();
+  const q = String(params.q || '').trim();
+  const lat = parseFloat(params.lat) || 25.0080;
+  const lon = parseFloat(params.lon) || 121.5150;
+
+  if (type === 'nearby') {
+    const stops = fetchNearbyStopsEbus(lat, lon, 500).slice(0, 10);
+    attachStopRoutePreviews(stops, 6);
+    return { ok: true, gasVersion: GAS_VERSION, type: 'nearby', items: stops };
+  }
+
+  if (!q) {
+    return { ok: true, gasVersion: GAS_VERSION, type: type, items: [] };
+  }
+
+  if (type === 'route') {
+    const resp = ebusPost('/Query/QBusRoute', { 'QueryModel.QueryString': q }, true);
+    const items = [];
+    if (resp.getResponseCode() === 200) {
+      const html = resp.getContentText('UTF-8') || '';
+      const liRe = /<li>([\s\S]*?)<\/li>/gi;
+      let m;
+      while ((m = liRe.exec(html)) !== null && items.length < 15) {
+        const blk = m[1];
+        const idM = blk.match(/routeid=([A-Za-z0-9]+)/i);
+        const nameM = blk.match(/class="auto-list-findroute-bus"[^>]*>([\s\S]*?)<\/p>/i);
+        const placeM = blk.match(/class="auto-list-findroute-place"[^>]*>([\s\S]*?)<\/p>/i);
+        if (idM && nameM) {
+          items.push({
+            routeId: idM[1].trim(),
+            routeName: nameM[1].replace(/<[^>]+>/g, '').trim(),
+            desc: placeM ? placeM[1].replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim() : ''
+          });
+        }
+      }
+    }
+    return { ok: true, gasVersion: GAS_VERSION, type: 'route', items: items };
+  }
+
+  // type === 'stop'
+  const resp = ebusPost('/Query/QBusStopBykeyword2?keyword=' + encodeURIComponent(q), {}, true);
+  let baseStops = [];
+  if (resp.getResponseCode() === 200) {
+    try {
+      const raw = JSON.parse(resp.getContentText('UTF-8') || '[]');
+      if (Array.isArray(raw)) baseStops = raw.slice(0, 5);
+    } catch (e) {}
+  }
+
+  const expanded = [];
+  const seen = {};
+  for (let i = 0; i < baseStops.length; i++) {
+    const b = baseStops[i];
+    const bName = String(b.StopName || '').trim();
+    const bLat = Number(b.StopLat) || 0;
+    const bLon = Number(b.StopLng) || 0;
+    let foundDir = false;
+    if (bLat && bLon) {
+      const near = fetchNearbyStopsEbus(bLat, bLon, 160);
+      for (let j = 0; j < near.length; j++) {
+        const ns = near[j];
+        if (bName && ns.stopName.indexOf(bName) === 0 && !seen[ns.stopId]) {
+          seen[ns.stopId] = true;
+          expanded.push({
+            stopId: ns.stopId,
+            stopName: ns.stopName,
+            lat: ns.lat,
+            lon: ns.lon,
+            distance: haversineMeters(lat, lon, ns.lat, ns.lon)
+          });
+          foundDir = true;
+        }
+      }
+    }
+    if (!foundDir && b.StopId && !seen[String(b.StopId)]) {
+      const sid = String(b.StopId);
+      seen[sid] = true;
+      expanded.push({
+        stopId: sid,
+        stopName: bName || sid,
+        lat: bLat,
+        lon: bLon,
+        distance: (bLat && bLon) ? haversineMeters(lat, lon, bLat, bLon) : null
+      });
+    }
+  }
+
+  const finalStops = expanded.slice(0, 10);
+  attachStopRoutePreviews(finalStops, 6);
+  return { ok: true, gasVersion: GAS_VERSION, type: 'stop', items: finalStops };
+}
+
+function handleBusRouteStops(params) {
+  const routeId = String(params.routeId || '').trim();
+  const lat = parseFloat(params.lat) || 25.0080;
+  const lon = parseFloat(params.lon) || 121.5150;
+  if (!routeId) return { ok: false, error: '缺少 routeId' };
+
+  const cache = CacheService.getScriptCache();
+  const cacheKey = 'ebus_rjson_v1_' + routeId;
+  let routeObj = null;
+  const cached = cache.get(cacheKey);
+  if (cached) {
+    try { routeObj = JSON.parse(cached); } catch (e) {}
+  }
+
+  if (!routeObj) {
+    const resp = UrlFetchApp.fetch(EBUS_ORIGIN + '/Route/StopsOfRoute?routeid=' + encodeURIComponent(routeId), {
+      muteHttpExceptions: true,
+      followRedirects: true,
+      headers: {
+        'User-Agent': EBUS_UA,
+        'Accept-Language': 'zh-TW,zh;q=0.9,en;q=0.8'
+      }
+    });
+    if (resp.getResponseCode() !== 200) {
+      return { ok: false, error: '無法讀取公車路線站序' };
+    }
+    const html = resp.getContentText('UTF-8') || '';
+    const marker = 'var routeJsonString = JSON.stringify(';
+    const mIdx = html.indexOf(marker);
+    if (mIdx === -1) return { ok: false, error: '無法解析路線資料' };
+    const jsonText = extractBalancedJson(html, mIdx + marker.length);
+    if (!jsonText) return { ok: false, error: '無法解析路線 JSON' };
+    const full = JSON.parse(jsonText);
+    routeObj = {
+      routeId: String(full.UniRouteId || routeId),
+      routeName: String(full.Name || '').trim(),
+      beginStop: String(full.BeginStop || '').trim(),
+      lastStop: String(full.LastStop || '').trim(),
+      goRaw: Array.isArray(full.GoDirStops) ? full.GoDirStops.map(function (s) {
+        return { stopId: String(s.UniStopId || ''), stopName: String(s.Name || '').trim(), lat: Number(s.Latitude) || 0, lon: Number(s.Longitude) || 0 };
+      }).filter(function (s) { return !!s.stopId; }) : [],
+      backRaw: Array.isArray(full.BackDirStops) ? full.BackDirStops.map(function (s) {
+        return { stopId: String(s.UniStopId || ''), stopName: String(s.Name || '').trim(), lat: Number(s.Latitude) || 0, lon: Number(s.Longitude) || 0 };
+      }).filter(function (s) { return !!s.stopId; }) : []
+    };
+    cachePutChunked(cache, cacheKey, JSON.stringify(routeObj), 21600);
+  }
+
+  const goLabel = routeObj.lastStop ? '去程 往 ' + routeObj.lastStop : '去程';
+  const backLabel = routeObj.beginStop ? '返程 往 ' + routeObj.beginStop : '返程';
+  const decorate = function (arr, dir, dest) {
+    return (arr || []).map(function (s, idx) {
+      return {
+        stopId: s.stopId,
+        stopName: s.stopName,
+        seq: idx + 1,
+        dir: dir,
+        dest: dest,
+        lat: s.lat,
+        lon: s.lon,
+        distanceM: (s.lat && s.lon) ? haversineMeters(lat, lon, s.lat, s.lon) : 999999
+      };
+    });
+  };
+
+  return {
+    ok: true,
+    gasVersion: GAS_VERSION,
+    routeId: routeObj.routeId,
+    routeName: routeObj.routeName,
+    goLabel: goLabel,
+    backLabel: backLabel,
+    goStops: decorate(routeObj.goRaw, 0, routeObj.lastStop ? '往 ' + routeObj.lastStop : '去程'),
+    backStops: decorate(routeObj.backRaw, 1, routeObj.beginStop ? '往 ' + routeObj.beginStop : '返程')
+  };
+}
+
 
