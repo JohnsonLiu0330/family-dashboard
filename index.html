@@ -33,6 +33,7 @@
           <div class="media-actions">
             <!-- YouTube mode actions -->
             <div id="ytHeaderActions" class="action-group">
+              <button id="btnYtLogin" class="chip-btn" type="button" title="登入 YouTube Premium 帳號">👤 登入 YT</button>
               <button id="btnCustomUrl" class="chip-btn" type="button" title="貼上任意 YouTube 連結">＋ 貼網址</button>
               <button id="btnTheater" class="chip-btn" type="button" title="劇院放大模式">⤢ 放大</button>
             </div>
@@ -76,7 +77,7 @@
             <div id="photoEmptyState" class="photo-empty hidden">
               <div class="photo-empty-icon">🖼️</div>
               <div class="photo-empty-title">尚未連結家庭相簿</div>
-              <div class="photo-empty-desc">點右上角 ⚙️ 設定貼上 GAS API 與資料夾，即可自動輪播家庭回憶照片</div>
+              <div class="photo-empty-desc">點右上角 ⚙️ 設定貼上 GAS API 與 Google 相簿共享連結（支援多本相簿），即可自動輪播家庭回憶照片</div>
               <button id="btnPhotoOpenSettings" class="chip-btn accent" type="button">前往設定連結</button>
             </div>
             <div id="photoCaptionBar" class="photo-caption hidden">
@@ -312,6 +313,30 @@
     </div>
   </div>
 
+  <!-- ==================== YOUTUBE PREMIUM LOGIN MODAL ==================== -->
+  <div id="ytLoginModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-box compact-modal">
+      <header class="modal-header">
+        <h3>登入 YouTube Premium 帳號</h3>
+        <button id="btnCloseYtLoginModal" class="modal-close" type="button" aria-label="關閉">✕</button>
+      </header>
+      <div class="modal-body">
+        <div id="ytStandaloneWarn" class="info-callout warn hidden">
+          偵測到目前是「加入主畫面」獨立視窗，iPadOS 會隔離 Cookie 而讀不到 Safari 的 YouTube 登入狀態。建議改用 <strong>Safari 分頁</strong>開啟看板（點網址列「大小 → 隱藏工具列」即可近似全螢幕）。
+        </div>
+        <ol class="yt-login-steps">
+          <li>確認以 <strong>Safari 分頁</strong>開啟本看板（可點網址列 <code>大小 → 隱藏工具列</code> 取得近似全螢幕）。</li>
+          <li>到 iPad「<strong>設定 → Safari → 隱私權與安全性</strong>」關閉「<strong>防止跨網站追蹤</strong>」，讓內嵌播放器讀取你的 Premium 登入狀態。</li>
+          <li>點擊下方「<strong>前往 YouTube 登入 ↗</strong>」在新分頁登入帳號，完成後切回看板點「<strong>已登入，重載播放器</strong>」。</li>
+        </ol>
+      </div>
+      <footer class="modal-footer">
+        <button id="btnReloadYtPlayer" class="chip-btn" type="button">↻ 已登入，重載播放器</button>
+        <a id="btnOpenYoutubeLogin" class="chip-btn accent" href="https://accounts.google.com/ServiceLogin?service=youtube&continue=https%3A%2F%2Fwww.youtube.com%2F" target="_blank" rel="noopener noreferrer">前往 YouTube 登入 ↗</a>
+      </footer>
+    </div>
+  </div>
+
   <!-- ==================== SETTINGS MODAL ==================== -->
   <div id="settingsModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
     <div class="modal-box settings-modal-box">
@@ -344,14 +369,9 @@
 
         <!-- TAB: PHOTOS -->
         <div id="stab-photos" class="s-panel">
-          <p class="s-hint">支援 Google Drive 指定資料夾（推薦，最穩定且私密）或 Google 相簿共享連結。透過上方 GAS 連線自動每 10 分鐘同步。</p>
-          <label class="field-label" for="setPhotoSource">相簿來源模式</label>
-          <select id="setPhotoSource" class="text-input">
-            <option value="drive">Google Drive 指定資料夾（依 GAS 設定，最穩定）</option>
-            <option value="gphotos">Google 相簿共享連結（於下方覆寫連結）</option>
-          </select>
-          <label class="field-label" for="setPhotoSharedUrl">Google 相簿共享連結（選填，僅選共享相簿時需要）</label>
-          <input id="setPhotoSharedUrl" class="text-input" type="url" placeholder="https://photos.app.goo.gl/..." />
+          <p class="s-hint">直接讀取 <strong>Google 相簿共享連結</strong>，不用搬移或複製照片到其他雲端硬碟；支援多本相簿合併輪播，透過上方 GAS 連線每 10 分鐘自動同步。（若已在 <code>Code.gs</code> 填好 <code>GOOGLE_PHOTOS_ALBUMS</code>，這裡可留空。）</p>
+          <label class="field-label" for="setPhotoAlbums">Google 相簿共享連結（一行一個，支援同時輪播多本相簿）</label>
+          <textarea id="setPhotoAlbums" class="text-input textarea-input" rows="4" placeholder="https://photos.app.goo.gl/xxxxx&#10;https://photos.app.goo.gl/yyyyy"></textarea>
           <div class="two-col">
             <div>
               <label class="field-label" for="setPhotoInterval">每張輪播秒數</label>
@@ -399,6 +419,7 @@
           <ul id="ytSettingsList" class="yt-settings-list"></ul>
           <div class="inline-actions" style="margin-top: 10px;">
             <button id="btnResetYtChannels" class="chip-btn" type="button">恢復預設 5 個頻道</button>
+            <button id="btnOpenYtLoginFromSettings" class="chip-btn accent" type="button">👤 YouTube Premium 登入教學</button>
           </div>
         </div>
 

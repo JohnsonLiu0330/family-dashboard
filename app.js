@@ -25,8 +25,7 @@
     useGps: true,
     loc1Fallback: { name: '新北永和', lat: 25.0080, lon: 121.5150 },
     loc2: { name: '桃園龜山', lat: 25.0422, lon: 121.3755 },
-    photoSource: 'drive',       // 'drive' | 'gphotos'
-    photoSharedUrl: '',
+    photoAlbumsText: '',        // Google 相簿共享連結（一行一個）
     photoInterval: 20,          // seconds
     photoOrder: 'shuffle',      // 'shuffle' | 'sequential'
     nightEnabled: true,
@@ -66,7 +65,7 @@
     gasConnected: false,
 
     // Photos
-    photos: [],                  // [{ id, url, needsProxy, title, date, source }]
+    photos: [],                  // [{ id, url, title, album, date, source }]
     photoQueue: [],
     photoPos: 0,
     photoPaused: false,
@@ -74,7 +73,7 @@
     photoFullscreen: false,
     photoLayerToggle: false,
     fsLayerToggle: false,
-    photoCache: new Map(),       // fileId -> dataUrl (LRU capped at 8)
+    photoErrorCount: 0,
     fsControlsTimer: null,
 
     // Night standby
@@ -94,9 +93,13 @@
       const raw = localStorage.getItem(STORAGE_KEY);
       if (!raw) return structuredCloneSafe(DEFAULT_CONFIG);
       const parsed = JSON.parse(raw);
+      const migratedAlbums =
+        parsed.photoAlbumsText ||
+        (parsed.photoSharedUrl ? String(parsed.photoSharedUrl).trim() : '');
       return {
         ...structuredCloneSafe(DEFAULT_CONFIG),
         ...parsed,
+        photoAlbumsText: migratedAlbums,
         loc1Fallback: { ...DEFAULT_CONFIG.loc1Fallback, ...(parsed.loc1Fallback || {}) },
         loc2: { ...DEFAULT_CONFIG.loc2, ...(parsed.loc2 || {}) },
         ytChannels: Array.isArray(parsed.ytChannels) && parsed.ytChannels.length
@@ -549,41 +552,14 @@
     state.photoPos = 0;
   }
 
-  async function resolvePhotoUrl(photo) {
-    if (!photo) return '';
-    if (photo.url && !photo.needsProxy) return photo.url;
-    if (photo.fileId && state.photoCache.has(photo.fileId)) {
-      return state.photoCache.get(photo.fileId);
-    }
-    if (photo.needsProxy && photo.fileId && config.gasUrl) {
-      const url = `${config.gasUrl}?action=photo&id=${encodeURIComponent(photo.fileId)}&token=${encodeURIComponent(config.gasToken)}`;
-      const res = await fetch(url);
-      if (res.ok) {
-        const json = await res.json();
-        if (json.dataUrl) {
-          if (state.photoCache.size >= 8) {
-            const firstKey = state.photoCache.keys().next().value;
-            state.photoCache.delete(firstKey);
-          }
-          state.photoCache.set(photo.fileId, json.dataUrl);
-          return json.dataUrl;
-        }
-      }
-    }
-    return photo.url || '';
-  }
-
   function preloadNextPhoto() {
     if (state.photoQueue.length < 2) return;
     const nextPos = (state.photoPos + 1) % state.photoQueue.length;
     const nextPhoto = state.photos[state.photoQueue[nextPos]];
-    if (!nextPhoto) return;
-    resolvePhotoUrl(nextPhoto).then((src) => {
-      if (src && !src.startsWith('data:')) {
-        const img = new Image();
-        img.src = src;
-      }
-    }).catch(() => {});
+    if (nextPhoto && nextPhoto.url) {
+      const img = new Image();
+      img.src = nextPhoto.url;
+    }
   }
 
   function renderPhotoEmptyState() {
@@ -594,7 +570,7 @@
     cap.classList.add('hidden');
   }
 
-  async function showCurrentPhoto(immediate = false) {
+  function showCurrentPhoto(immediate = false) {
     if (!state.photos.length) {
       renderPhotoEmptyState();
       return;
@@ -606,39 +582,38 @@
     const photo = state.photos[state.photoQueue[state.photoPos]];
     $('photoCounter').textContent = `${state.photoPos + 1} / ${state.photoQueue.length}`;
 
-    try {
-      const src = await resolvePhotoUrl(photo);
-      if (!src) return;
+    const src = photo && photo.url ? photo.url : '';
+    if (!src) {
+      if (state.photoQueue.length > 1 && state.photoErrorCount < Math.min(5, state.photoQueue.length)) {
+        state.photoErrorCount++;
+        stepPhoto(1);
+      }
+      return;
+    }
 
-      const captionParts = [];
-      if (photo.date) captionParts.push(photo.date);
-      if (photo.title) captionParts.push(photo.title);
-      const captionStr = captionParts.join(' · ') || '家庭美好回憶';
-      $('photoCaptionText').textContent = captionStr;
-      $('photoSourceTag').textContent = photo.source === 'gphotos' ? 'Google 相簿' : 'Google Drive';
-      $('fsCaption').textContent = captionStr;
+    const captionStr = photo.album || photo.title || 'Google 相簿';
+    $('photoCaptionText').textContent = captionStr;
+    $('photoSourceTag').textContent = 'Google 相簿';
+    $('fsCaption').textContent = captionStr;
 
+    applyPhotoToDualLayer(
+      $('photoLayerA'),
+      $('photoLayerB'),
+      'photoLayerToggle',
+      src,
+      immediate
+    );
+    if (state.photoFullscreen) {
       applyPhotoToDualLayer(
-        $('photoLayerA'),
-        $('photoLayerB'),
-        'photoLayerToggle',
+        $('fsPhotoLayerA'),
+        $('fsPhotoLayerB'),
+        'fsLayerToggle',
         src,
         immediate
       );
-      if (state.photoFullscreen) {
-        applyPhotoToDualLayer(
-          $('fsPhotoLayerA'),
-          $('fsPhotoLayerB'),
-          'fsLayerToggle',
-          src,
-          immediate
-        );
-      }
-
-      preloadNextPhoto();
-    } catch (e) {
-      console.warn('相片載入失敗，跳至下一張', e);
     }
+
+    preloadNextPhoto();
   }
 
   function applyPhotoToDualLayer(layerA, layerB, toggleKey, src, immediate) {
@@ -651,15 +626,24 @@
     fg.classList.remove('kenburns');
 
     const activate = () => {
+      state.photoErrorCount = 0;
       incoming.classList.add('active');
       outgoing.classList.remove('active');
       requestAnimationFrame(() => fg.classList.add('kenburns'));
     };
 
+    fg.onerror = () => {
+      console.warn('相片載入失敗，嘗試下一張：', src);
+      if (state.photoQueue.length > 1 && state.photoErrorCount < Math.min(5, state.photoQueue.length)) {
+        state.photoErrorCount++;
+        stepPhoto(1);
+      }
+    };
+
     bg.src = src;
     fg.onload = activate;
     fg.src = src;
-    if (immediate || fg.complete) activate();
+    if (immediate || (fg.complete && fg.naturalWidth > 0)) activate();
   }
 
   function stepPhoto(delta) {
@@ -998,6 +982,14 @@
   }
 
   // ==================== GAS PRIVATE BACKEND SYNC ====================
+  function getConfiguredAlbumUrlsParam(rawText) {
+    return String(rawText || '')
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter((line) => line.startsWith('http'))
+      .join('\n');
+  }
+
   async function syncFromGas() {
     if (!config.gasUrl) {
       state.gasConnected = false;
@@ -1008,11 +1000,11 @@
     try {
       const params = new URLSearchParams({
         action: 'all',
-        token: config.gasToken || '',
-        photoSource: config.photoSource || 'drive'
+        token: config.gasToken || ''
       });
-      if (config.photoSource === 'gphotos' && config.photoSharedUrl) {
-        params.set('sharedAlbumUrl', config.photoSharedUrl);
+      const albumUrlsParam = getConfiguredAlbumUrlsParam(config.photoAlbumsText);
+      if (albumUrlsParam) {
+        params.set('albumUrls', albumUrlsParam);
       }
 
       const res = await fetch(`${config.gasUrl}?${params.toString()}`);
@@ -1142,8 +1134,7 @@
     $('setGasToken').value = config.gasToken || '';
     $('gasTestResult').textContent = '';
 
-    $('setPhotoSource').value = config.photoSource || 'drive';
-    $('setPhotoSharedUrl').value = config.photoSharedUrl || '';
+    $('setPhotoAlbums').value = config.photoAlbumsText || '';
     $('setPhotoInterval').value = String(config.photoInterval || 20);
     $('setPhotoOrder').value = config.photoOrder || 'shuffle';
 
@@ -1256,6 +1247,7 @@
   async function testGasConnection() {
     const url = $('setGasUrl').value.trim();
     const token = $('setGasToken').value.trim();
+    const albumUrlsParam = getConfiguredAlbumUrlsParam($('setPhotoAlbums').value);
     const out = $('gasTestResult');
     if (!url) {
       out.textContent = '請先輸入 GAS 網址';
@@ -1263,10 +1255,12 @@
     }
     out.textContent = '連線測試中…';
     try {
-      const res = await fetch(`${url}?action=ping&token=${encodeURIComponent(token)}`);
+      const params = new URLSearchParams({ action: 'ping', token });
+      if (albumUrlsParam) params.set('albumUrls', albumUrlsParam);
+      const res = await fetch(`${url}?${params.toString()}`);
       const json = await res.json();
       if (json.ok) {
-        out.textContent = `✅ 連線成功（日曆：${json.calendarName || '家庭'}，相片：${json.photoCount ?? 0} 張）`;
+        out.textContent = `✅ 連線成功（日曆：${json.calendarName || '家庭'}，Google 相簿：${json.albumCount ?? 0} 本共 ${json.photoCount ?? 0} 張）`;
       } else {
         out.textContent = `❌ 驗證失敗：${json.error || 'Token 不符'}`;
       }
@@ -1278,8 +1272,7 @@
   function saveSettingsAndApply() {
     config.gasUrl = $('setGasUrl').value.trim();
     config.gasToken = $('setGasToken').value.trim();
-    config.photoSource = $('setPhotoSource').value;
-    config.photoSharedUrl = $('setPhotoSharedUrl').value.trim();
+    config.photoAlbumsText = $('setPhotoAlbums').value.trim();
     config.photoInterval = parseInt($('setPhotoInterval').value, 10) || 20;
     config.photoOrder = $('setPhotoOrder').value;
     config.useGps = $('setUseGps').checked;
@@ -1366,8 +1359,39 @@
       mountYoutubeIframe();
     });
 
+    // YouTube Premium login modal
+    const openYtLoginModal = () => {
+      const isStandalone =
+        window.navigator.standalone === true ||
+        (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches);
+      $('ytStandaloneWarn').classList.toggle('hidden', !isStandalone);
+      $('ytLoginModal').classList.remove('hidden');
+    };
+    const closeYtLoginModal = () => {
+      $('ytLoginModal').classList.add('hidden');
+    };
+    $('btnYtLogin').addEventListener('click', openYtLoginModal);
+    $('btnOpenYtLoginFromSettings').addEventListener('click', () => {
+      closeSettingsModal();
+      openYtLoginModal();
+    });
+    $('btnCloseYtLoginModal').addEventListener('click', closeYtLoginModal);
+    $('ytLoginModal').addEventListener('click', (e) => {
+      if (e.target === $('ytLoginModal')) closeYtLoginModal();
+    });
+    $('btnReloadYtPlayer').addEventListener('click', () => {
+      closeYtLoginModal();
+      if (state.mediaMode !== 'youtube') {
+        setMediaMode('youtube');
+      } else {
+        mountYoutubeIframe();
+      }
+    });
+
     // Photo controls
-    $('btnPhotoOpenSettings').addEventListener('click', () => openSettingsModal('gas'));
+    $('btnPhotoOpenSettings').addEventListener('click', () => {
+      openSettingsModal(config.gasUrl ? 'photos' : 'gas');
+    });
     $('btnPhotoPrev').addEventListener('click', () => stepPhoto(-1));
     $('btnPhotoNext').addEventListener('click', () => stepPhoto(1));
     const SVG_PLAY = '<svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor"><path d="M5 3l8 5-8 5V3z"/></svg>';
