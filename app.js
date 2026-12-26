@@ -37,7 +37,7 @@
 
   const DEFAULT_LAYOUT = {
     colLeftPct: 34,
-    leftTopPct: 44,
+    leftTopPct: 45,
     rightTopPct: 70
   };
 
@@ -53,6 +53,7 @@
     favoritePhotos: [],         // 本機精選收藏（最多 300 筆）
     layoutVersion: 3,
     clockMode: 'digital',       // 'digital' | 'analog'
+    clockScale: 1.15,           // 0.80 - 1.50
     digitalFace: 'modern',      // 'modern' | 'flip' | 'led'
     analogFace: 'classic',      // 'classic' | 'minimal' | 'railway' | 'pilot'
     busMode: 'nearby',          // 'nearby' | 'watch'
@@ -136,6 +137,14 @@
     photoVideoEndTimer: null,
     photoControlsTimer: null,
     photoPreload: null,
+    photoSlideStartedAt: 0,
+    photoVideoHasPlayed: false,
+    photoVideoLastTime: 0,
+    photoVideoStallMs: 0,
+    photoVideoPlayNudged: false,
+    photosFetchedAt: 0,
+    lastPhotoAutoRefreshAt: 0,
+    lastFrameWallMs: Date.now(),
 
     // Night standby
     nightActive: false,
@@ -148,6 +157,22 @@
 
   // ==================== DOM HELPERS ====================
   const $ = (id) => document.getElementById(id);
+
+  function normalizeClockScale(val) {
+    const n = Number(val);
+    if (!Number.isFinite(n)) return DEFAULT_CONFIG.clockScale;
+    const clamped = Math.min(1.5, Math.max(0.8, n));
+    return Math.round(clamped * 20) / 20;
+  }
+
+  function fetchWithTimeout(url, timeoutMs = 20000) {
+    if (typeof AbortController !== 'function') return fetch(url);
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => {
+      try { ctrl.abort(); } catch {}
+    }, timeoutMs);
+    return fetch(url, { signal: ctrl.signal }).finally(() => clearTimeout(timer));
+  }
 
   function clampNumber(val, min, max, fallback) {
     const n = Number(val);
@@ -206,6 +231,7 @@
       const validWatches = normalizeBusWatches(parsed.busWatches);
       const busMode = validWatches.length > 0 && parsed.busMode === 'watch' ? 'watch' : 'nearby';
       const clockMode = parsed.clockMode === 'analog' ? 'analog' : 'digital';
+      const clockScale = normalizeClockScale(parsed.clockScale);
       const digitalFace = DIGITAL_FACES.some((f) => f.id === parsed.digitalFace) ? parsed.digitalFace : 'modern';
       const analogFace = ANALOG_FACES.some((f) => f.id === parsed.analogFace) ? parsed.analogFace : 'classic';
       const ytChannels = Array.isArray(parsed.ytChannels) && parsed.ytChannels.length
@@ -218,6 +244,7 @@
         favoritePhotos: validFavorites,
         layoutVersion: 3,
         clockMode,
+        clockScale,
         digitalFace,
         analogFace,
         busMode,
@@ -403,8 +430,52 @@
     if (dEl) dEl.textContent = String(now.getDate());
   }
 
+  function syncClockScaleButtons(scaleVal) {
+    const sc = normalizeClockScale(scaleVal);
+    ['btnClockSmaller', 'btnClockSmallerAnalog'].forEach((id) => {
+      const el = $(id);
+      if (el) el.disabled = sc <= 0.801;
+    });
+    ['btnClockLarger', 'btnClockLargerAnalog'].forEach((id) => {
+      const el = $(id);
+      if (el) el.disabled = sc >= 1.499;
+    });
+  }
+
+  function applyClockScaleVar(scaleVal) {
+    const sc = normalizeClockScale(scaleVal);
+    if (document.documentElement && document.documentElement.style && typeof document.documentElement.style.setProperty === 'function') {
+      document.documentElement.style.setProperty('--clock-scale', String(sc));
+    }
+    return sc;
+  }
+
+  function fitClockCardHeight() {
+    const card = $('clockWeatherCard');
+    if (!card || card.scrollHeight <= card.clientHeight + 2 || config.layout.leftTopPct >= 54) return;
+    let tries = 0;
+    while (card.scrollHeight > card.clientHeight + 2 && config.layout.leftTopPct < 54 && tries < 10) {
+      config.layout.leftTopPct = Math.min(54, Math.round((config.layout.leftTopPct + 1) * 10) / 10);
+      applyLayout();
+      tries++;
+    }
+  }
+
+  function adjustClockScale(delta) {
+    const next = normalizeClockScale((config.clockScale || DEFAULT_CONFIG.clockScale) + delta);
+    config.clockScale = next;
+    applyClockAppearance();
+
+    fitClockCardHeight();
+
+    saveConfig();
+    showResizeToast(`時鐘大小：${Math.round(next * 100)}%`, 1300);
+  }
+
   function applyClockAppearance() {
     const isAnalog = config.clockMode === 'analog';
+    const sc = applyClockScaleVar(config.clockScale);
+    syncClockScaleButtons(sc);
     const digView = $('clockDigitalView');
     const anaView = $('clockAnalogView');
     if (digView) digView.classList.toggle('hidden', isAnalog);
@@ -501,6 +572,18 @@
     updateFsMeta(now);
     updateSyncCountdownText();
     updateBusUpdatedLabel();
+
+    // rAF 備援看門狗：若分頁未隱藏但 rAF 超過 2.5 秒未更新，改由 500ms 心跳補推並重啟迴圈
+    if (initialized && !document.hidden && Date.now() - state.lastFrameWallMs > 2500) {
+      const nowWall = Date.now();
+      const dt = Math.min(1500, Math.max(100, nowWall - state.lastFrameWallMs));
+      state.lastFrameWallMs = nowWall;
+      try { tickNewsRotate(dt); } catch (e) { console.warn('news tick fallback err:', e); }
+      try { tickPhotoSlideshow(dt); } catch (e) { console.warn('photo tick fallback err:', e); }
+      if (frameRafId === 0 && typeof requestAnimationFrame === 'function' && frameLoopFn) {
+        frameRafId = requestAnimationFrame(frameLoopFn);
+      }
+    }
   }
 
   function updateFsMeta(now) {
@@ -1193,23 +1276,37 @@
     if (!baseVideo) return false;
     stopVideoElement(otherVideo);
 
+    state.photoVideoHasPlayed = false;
+    state.photoVideoLastTime = 0;
+    state.photoVideoStallMs = 0;
+    state.photoVideoPlayNudged = false;
+
     const itemKey = item.id || item.url;
     let promoted = null;
     let promotedIdx = 0;
+    const pre = state.photoPreload;
     if (
-      state.photoPreload &&
-      state.photoPreload.key === itemKey &&
-      state.photoPreload.video &&
-      !state.photoPreload.failed
+      pre &&
+      pre.key === itemKey &&
+      pre.video &&
+      !pre.failed &&
+      !pre.video.error &&
+      pre.video.networkState !== 3
     ) {
-      promoted = state.photoPreload.video;
-      promotedIdx = state.photoPreload.srcIdx || 0;
-      state.photoPreload.video = null;
+      promoted = pre.video;
+      promotedIdx = pre.srcIdx || 0;
+      pre.video = null;
       if (targetHost && promoted.parentNode !== targetHost && typeof targetHost.appendChild === 'function') {
         targetHost.appendChild(promoted);
       }
       stopVideoElement(baseVideo);
     }
+
+    const fallbackToStatic = () => {
+      if (token !== state.photoPlayToken) return;
+      stopAllAlbumVideos();
+      state.photoElapsed = 0;
+    };
 
     const wireVideoEvents = (videoEl, idx, isPromoted) => {
       if (token !== state.photoPlayToken) return;
@@ -1237,18 +1334,26 @@
         videoEl.loop = isShortClipVideo(videoEl);
       };
 
+      // 修正：不再因為 !videoEl.paused 就無限等待，6 秒內未真正起播或 readyState < 2 即自動備援／退回靜態輪播
       state.photoVideoLoadTimer = setTimeout(() => {
-        if (token !== state.photoPlayToken) return;
-        if (videoEl.readyState < 3 && !videoEl.paused) return;
-        if (videoEl.readyState < 3) {
-          if (isPromoted) stopVideoElement(videoEl);
-          trySource(idx + 1);
+        if (token !== state.photoPlayToken || state.photoPaused) return;
+        if (!state.photoVideoHasPlayed || videoEl.readyState < 2) {
+          if (isPromoted) {
+            stopVideoElement(videoEl);
+            trySource(idx === 0 ? 0 : idx + 1);
+          } else {
+            trySource(idx + 1);
+          }
         }
-      }, 7000);
+      }, 6000);
 
       videoEl.onplaying = () => {
         if (token !== state.photoPlayToken) return;
         clearTimeout(state.photoVideoLoadTimer);
+        state.photoVideoHasPlayed = true;
+        state.photoVideoStallMs = 0;
+        state.photoVideoLastTime = Number(videoEl.currentTime) || 0;
+        state.photoVideoPlayNudged = false;
         state.photoErrorCount = 0;
         videoEl.loop = isShortClipVideo(videoEl);
         videoEl.classList.remove('hidden');
@@ -1289,8 +1394,12 @@
       videoEl.onerror = () => {
         if (token !== state.photoPlayToken) return;
         clearTimeout(state.photoVideoLoadTimer);
-        if (isPromoted) stopVideoElement(videoEl);
-        trySource(idx + 1);
+        if (isPromoted) {
+          stopVideoElement(videoEl);
+          trySource(idx === 0 ? 0 : idx + 1);
+        } else {
+          trySource(idx + 1);
+        }
       };
 
       try {
@@ -1303,8 +1412,9 @@
         }
         const playPromise = videoEl.play();
         if (playPromise && typeof playPromise.catch === 'function') {
-          playPromise.catch(() => {
-            if (token !== state.photoPlayToken) return;
+          playPromise.catch((err) => {
+            if (token !== state.photoPlayToken || state.photoPaused) return;
+            const isNotAllowed = err && err.name === 'NotAllowedError';
             // 若瀏覽器阻擋有聲自動播放，自動降回靜音再試一次
             if (!state.photoVideoMuted) {
               state.photoVideoMuted = true;
@@ -1312,17 +1422,38 @@
               syncPhotoMuteButtons();
               const retry = videoEl.play();
               if (retry && typeof retry.catch === 'function') {
-                retry.catch(() => {
-                  if (isPromoted) stopVideoElement(videoEl);
-                  trySource(idx + 1);
+                retry.catch((err2) => {
+                  if (token !== state.photoPlayToken || state.photoPaused) return;
+                  if (err2 && err2.name === 'NotAllowedError') {
+                    fallbackToStatic();
+                  } else if (isPromoted) {
+                    stopVideoElement(videoEl);
+                    trySource(0);
+                  } else {
+                    trySource(idx + 1);
+                  }
                 });
+              }
+            } else if (isNotAllowed) {
+              // 靜音仍被省電模式／系統阻擋自動播放時，立刻退回靜態封面計時以免卡死
+              fallbackToStatic();
+            } else {
+              if (isPromoted) {
+                stopVideoElement(videoEl);
+                trySource(0);
+              } else {
+                trySource(idx + 1);
               }
             }
           });
         }
       } catch {
-        if (isPromoted) stopVideoElement(videoEl);
-        trySource(idx + 1);
+        if (isPromoted) {
+          stopVideoElement(videoEl);
+          trySource(0);
+        } else {
+          trySource(idx + 1);
+        }
       }
     };
 
@@ -1330,8 +1461,7 @@
       if (token !== state.photoPlayToken) return;
       if (idx >= candidates.length) {
         // 所有影片串流來源皆失敗時，保留靜態封面並退回一般輪播計時
-        stopAllAlbumVideos();
-        state.photoElapsed = 0;
+        fallbackToStatic();
         return;
       }
       wireVideoEvents(baseVideo, idx, false);
@@ -1587,7 +1717,7 @@
       if (cursorObj) params.set('cursor', JSON.stringify(cursorObj));
       if (targetIndex > 0) params.set('targetIndex', String(targetIndex));
 
-      const res = await fetch(`${config.gasUrl}?${params.toString()}`);
+      const res = await fetchWithTimeout(`${config.gasUrl}?${params.toString()}`, 20000);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
       if (data.error || !Array.isArray(data.photos)) {
@@ -1598,6 +1728,8 @@
 
       state.photoFavMode = false;
       state.photos = data.photos;
+      state.photosFetchedAt = Date.now();
+      state.photoErrorCount = 0;
       state.photoMeta = data.photoMeta || null;
       state.lastAlbumsSignature = albumUrlsParam;
       rebuildPhotoQueue();
@@ -1643,6 +1775,11 @@
     stopAllAlbumVideos();
     setPhotoProgress(0);
     state.photoElapsed = 0;
+    state.photoSlideStartedAt = Date.now();
+    state.photoVideoHasPlayed = false;
+    state.photoVideoLastTime = 0;
+    state.photoVideoStallMs = 0;
+    state.photoVideoPlayNudged = false;
 
     const list = getActivePhotoList();
     if (!list.length) {
@@ -1797,6 +1934,14 @@
       if (state.photoQueue.length > 1 && state.photoErrorCount < Math.min(5, state.photoQueue.length)) {
         state.photoErrorCount++;
         stepPhoto(1);
+      } else if (
+        config.gasUrl &&
+        !state.photoBatchLoading &&
+        Date.now() - state.lastPhotoAutoRefreshAt > 60000
+      ) {
+        state.lastPhotoAutoRefreshAt = Date.now();
+        state.photoErrorCount = 0;
+        loadPhotoBatch(null);
       }
     };
 
@@ -2058,21 +2203,80 @@
     const v = state.photoActiveVideo;
 
     if (v) {
+      if (state.photoPaused) return;
+
       const dur = v.duration;
-      if (!(dur > 0) || !Number.isFinite(dur)) return;
-      // 影片比輪播秒數短 → 重複播放到足秒；比輪播秒數長 → 播完再換（onended）
-      const shortClip = dur * 1000 < durationMs - 250;
-      if (v.loop !== shortClip) v.loop = shortClip;
-      if (!shortClip) {
-        setPhotoProgress(v.currentTime / dur);
+      const hasValidDur = dur > 0 && Number.isFinite(dur);
+      const curT = Number(v.currentTime) || 0;
+      const isAdvancing = !v.paused && v.readyState >= 2 && Math.abs(curT - state.photoVideoLastTime) > 0.02;
+
+      if (isAdvancing) {
+        state.photoVideoLastTime = curT;
+        state.photoVideoStallMs = 0;
+        state.photoVideoPlayNudged = false;
+      } else {
+        state.photoVideoStallMs += dtMs;
+      }
+
+      if (hasValidDur) {
+        // 影片比輪播秒數短 → 重複播放到足秒；比輪播秒數長 → 播完再換（含 WebKit 漏發 onended 保底）
+        const shortClip = dur * 1000 < durationMs - 250;
+        if (v.loop !== shortClip) v.loop = shortClip;
+        if (!shortClip) {
+          setPhotoProgress(curT / dur);
+          if ((v.ended || curT >= dur - 0.15) && !state.photoVideoEndTimer) {
+            setPhotoProgress(1);
+            state.photoElapsed = 0;
+            if (canAdvance) {
+              stepPhoto(1);
+            } else {
+              try { v.currentTime = 0; } catch {}
+              const rp = v.play();
+              if (rp && typeof rp.catch === 'function') rp.catch(() => {});
+            }
+            return;
+          }
+        } else if (!v.paused && v.readyState >= 2) {
+          state.photoElapsed += dtMs;
+          setPhotoProgress(state.photoElapsed / durationMs);
+          if (state.photoElapsed >= durationMs) {
+            state.photoElapsed = 0;
+            if (canAdvance) stepPhoto(1);
+          }
+          return;
+        }
+      }
+
+      // 統一卡頓救援（含 duration NaN/Infinity、系統靜音中斷、串流凍結）
+      if (state.photoVideoStallMs >= 3000 && v.paused && !state.photoVideoPlayNudged) {
+        state.photoVideoPlayNudged = true;
+        const np = v.play();
+        if (np && typeof np.catch === 'function') np.catch(() => {});
+      }
+      if (state.photoVideoStallMs >= 8000) {
+        state.photoVideoStallMs = 0;
+        if (!state.photoVideoHasPlayed) {
+          // 影片始終未起播：收掉影片，立刻交回靜態封面倒數
+          stopAllAlbumVideos();
+        } else if (canAdvance) {
+          stopAllAlbumVideos();
+          stepPhoto(1);
+        } else {
+          stopAllAlbumVideos();
+          state.photoElapsed = 0;
+        }
         return;
       }
-      if (state.photoPaused || v.paused || v.readyState < 2) return;
-      state.photoElapsed += dtMs;
-      setPhotoProgress(state.photoElapsed / durationMs);
-      if (state.photoElapsed >= durationMs) {
-        state.photoElapsed = 0;
-        if (canAdvance) stepPhoto(1);
+
+      // 單張最長牆鐘保險絲，確保絕不會無限卡在同一張
+      const maxWallMs = hasValidDur
+        ? (dur * 1000 < durationMs - 250
+            ? durationMs + 12000
+            : Math.min(10 * 60 * 1000, Math.max(durationMs * 2, dur * 1000 + 20000)))
+        : Math.max(durationMs + 15000, 35000);
+      if (state.photoSlideStartedAt > 0 && Date.now() - state.photoSlideStartedAt > maxWallMs && canAdvance) {
+        stopAllAlbumVideos();
+        stepPhoto(1);
       }
       return;
     }
@@ -2746,7 +2950,7 @@
         params.set('albumUrls', albumUrlsParam);
       }
 
-      const res = await fetch(`${config.gasUrl}?${params.toString()}`);
+      const res = await fetchWithTimeout(`${config.gasUrl}?${params.toString()}`, 20000);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
       if (data.error) throw new Error(data.error);
@@ -2769,19 +2973,31 @@
         await fetchNewsFallback();
       }
 
-      // 3. Family Photo Album（僅在尚未載入或相簿清單異動時更新，避免打斷目前播放批次或已暫停畫面）
+      // 3. Family Photo Album（除了初回／換相簿外，超過 45 分鐘也自動靜默更新簽章網址，避免 24 小時運行後網址過期卡住）
       if (Array.isArray(data.photos)) {
         const albumsChanged = albumUrlsParam !== state.lastAlbumsSignature;
+        const videoPlaying = !!(
+          state.photoActiveVideo &&
+          !state.photoActiveVideo.paused &&
+          !state.photoActiveVideo.ended
+        );
+        const urlsStale = state.photosFetchedAt > 0 && (Date.now() - state.photosFetchedAt > 45 * 60 * 1000);
         const shouldReplace = state.photos.length === 0 || albumsChanged;
+        const shouldSilentRefresh =
+          !shouldReplace &&
+          urlsStale &&
+          !state.photoPaused &&
+          !state.photoFavMode &&
+          !videoPlaying &&
+          data.photos.length > 0 &&
+          (!state.photoMeta || (state.photoMeta.batchNum || 1) === 1);
+
         if (shouldReplace) {
           const prevCount = state.photos.length;
-          const videoPlaying = !!(
-            state.photoActiveVideo &&
-            !state.photoActiveVideo.paused &&
-            !state.photoActiveVideo.ended
-          );
           if (!videoPlaying || prevCount === 0 || albumsChanged) {
             state.photos = data.photos;
+            state.photosFetchedAt = Date.now();
+            state.photoErrorCount = 0;
             state.photoMeta = data.photoMeta || null;
             if (albumsChanged) state.photoFavMode = false;
             if (!state.photoFavMode) {
@@ -2804,6 +3020,30 @@
               }
             }
           }
+        } else if (shouldSilentRefresh) {
+          // 原地更新既有項目簽章網址，保留目前播放順序與位置不中斷
+          const freshById = new Map();
+          const freshByIdx = new Map();
+          data.photos.forEach((it) => {
+            if (it && it.id) freshById.set(it.id, it);
+            if (it && it.indexInAlbum) freshByIdx.set(it.indexInAlbum, it);
+          });
+          let matched = 0;
+          state.photos = state.photos.map((old) => {
+            const fresh = (old && old.id && freshById.get(old.id)) || (old && old.indexInAlbum && freshByIdx.get(old.indexInAlbum));
+            if (fresh) {
+              matched++;
+              return { ...old, url: fresh.url, videoUrls: fresh.videoUrls || old.videoUrls };
+            }
+            return old;
+          });
+          if (matched === 0) {
+            state.photos = data.photos;
+            state.photoMeta = data.photoMeta || null;
+            rebuildPhotoQueue();
+          }
+          state.photosFetchedAt = Date.now();
+          state.photoErrorCount = 0;
         }
         state.lastAlbumsSignature = albumUrlsParam;
       }
@@ -3245,6 +3485,7 @@
   let pendingClockMode = config.clockMode;
   let pendingDigitalFace = config.digitalFace;
   let pendingAnalogFace = config.analogFace;
+  let pendingClockScale = normalizeClockScale(config.clockScale);
 
   function setBusPickerStatus(msg) {
     const el = $('busPickerStatus');
@@ -3599,7 +3840,9 @@
     pendingClockMode = config.clockMode;
     pendingDigitalFace = config.digitalFace;
     pendingAnalogFace = config.analogFace;
+    pendingClockScale = normalizeClockScale(config.clockScale);
     renderClockFacePicker();
+    syncClockScaleSettingsUI();
 
     $('setNightEnabled').checked = !!config.nightEnabled;
     $('setNightStart').value = config.nightStart || '23:00';
@@ -3609,8 +3852,27 @@
     $('settingsModal').classList.remove('hidden');
   }
 
+  function syncClockScaleSettingsUI() {
+    const sc = normalizeClockScale(pendingClockScale);
+    const pct = Math.round(sc * 100);
+    const slider = $('setClockScale');
+    const badge = $('clockScaleBadge');
+    if (slider) slider.value = String(pct);
+    if (badge) badge.textContent = `${pct}%`;
+    const presets = $('clockScalePresets');
+    if (presets && typeof presets.querySelectorAll === 'function') {
+      presets.querySelectorAll('[data-cscale]').forEach((btn) => {
+        const val = parseFloat(btn.dataset.cscale);
+        btn.classList.toggle('active', Math.abs(val - sc) < 0.01);
+      });
+    }
+  }
+
   function closeSettingsModal() {
     $('settingsModal').classList.add('hidden');
+    // 取消設定時還原實際已儲存的時鐘大小預覽
+    applyClockScaleVar(config.clockScale);
+    syncClockScaleButtons(config.clockScale);
   }
 
   function switchSettingsTab(tabName) {
@@ -3921,6 +4183,7 @@
     config.clockMode = pendingClockMode === 'analog' ? 'analog' : 'digital';
     config.digitalFace = DIGITAL_FACES.some((f) => f.id === pendingDigitalFace) ? pendingDigitalFace : 'modern';
     config.analogFace = ANALOG_FACES.some((f) => f.id === pendingAnalogFace) ? pendingAnalogFace : 'classic';
+    config.clockScale = normalizeClockScale(pendingClockScale);
     config.ytChannels = (pendingChannels.length ? pendingChannels : structuredCloneSafe(DEFAULT_CHANNELS)).slice(0, MAX_YT_CHANNELS);
     config.nightEnabled = $('setNightEnabled').checked;
     config.nightStart = $('setNightStart').value || '23:00';
@@ -3946,6 +4209,7 @@
 
     if (state.currentChannelIdx >= config.ytChannels.length) state.currentChannelIdx = 0;
     applyClockAppearance();
+    fitClockCardHeight();
     renderChannelBar();
     if (state.mediaMode === 'youtube' && !state.nightActive) {
       mountYoutubeIframe();
@@ -4226,8 +4490,8 @@
     $('btnPhotoOpenSettings').addEventListener('click', () => {
       openSettingsModal(config.gasUrl ? 'photos' : 'gas');
     });
-    $('btnPhotoPrev').addEventListener('click', () => stepPhoto(-1));
-    $('btnPhotoNext').addEventListener('click', () => stepPhoto(1));
+    $('btnPhotoPrev').addEventListener('click', () => { state.photoErrorCount = 0; stepPhoto(-1); });
+    $('btnPhotoNext').addEventListener('click', () => { state.photoErrorCount = 0; stepPhoto(1); });
 
     const togglePhotoMute = () => {
       state.photoVideoMuted = !state.photoVideoMuted;
@@ -4463,8 +4727,9 @@
     // Quick clock mode & watch face toggles
     const toggleClockMode = () => {
       config.clockMode = config.clockMode === 'analog' ? 'digital' : 'analog';
-      saveConfig();
       applyClockAppearance();
+      fitClockCardHeight();
+      saveConfig();
       showResizeToast(config.clockMode === 'analog' ? '已切換：類比時鐘' : '已切換：數位時鐘', 1300);
     };
     const cycleDigitalFace = () => {
@@ -4488,6 +4753,10 @@
     if ($('clockDigits')) $('clockDigits').addEventListener('click', cycleDigitalFace);
     if ($('btnCycleAnalogFace')) $('btnCycleAnalogFace').addEventListener('click', cycleAnalogFace);
     if ($('clockAnalogMount')) $('clockAnalogMount').addEventListener('click', cycleAnalogFace);
+    if ($('btnClockSmaller')) $('btnClockSmaller').addEventListener('click', () => adjustClockScale(-0.1));
+    if ($('btnClockLarger')) $('btnClockLarger').addEventListener('click', () => adjustClockScale(0.1));
+    if ($('btnClockSmallerAnalog')) $('btnClockSmallerAnalog').addEventListener('click', () => adjustClockScale(-0.1));
+    if ($('btnClockLargerAnalog')) $('btnClockLargerAnalog').addEventListener('click', () => adjustClockScale(0.1));
 
     // Settings clock mode picker buttons
     if ($('btnSetClockDigital')) {
@@ -4500,6 +4769,23 @@
       $('btnSetClockAnalog').addEventListener('click', () => {
         pendingClockMode = 'analog';
         renderClockFacePicker();
+      });
+    }
+    if ($('setClockScale')) {
+      $('setClockScale').addEventListener('input', (e) => {
+        const pct = parseInt(e.target.value, 10);
+        pendingClockScale = normalizeClockScale((Number.isFinite(pct) ? pct : 115) / 100);
+        syncClockScaleSettingsUI();
+        applyClockScaleVar(pendingClockScale);
+      });
+    }
+    if ($('clockScalePresets')) {
+      $('clockScalePresets').addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-cscale]');
+        if (!btn) return;
+        pendingClockScale = normalizeClockScale(parseFloat(btn.dataset.cscale));
+        syncClockScaleSettingsUI();
+        applyClockScaleVar(pendingClockScale);
       });
     }
 
@@ -4655,8 +4941,10 @@
   let initialized = false;
   const activeIntervals = [];
   let frameRafId = 0;
+  let frameLoopFn = null;
 
   function cleanupResources() {
+    initialized = false;
     stopAllAlbumVideos();
     releasePhotoPreload();
     releasePhotoLayerImages(true);
@@ -4704,21 +4992,29 @@
     // 1-second clock heartbeat
     activeIntervals.push(setInterval(tickClock, 500));
 
-    // 進度條改用單一 requestAnimationFrame 迴圈逐幀更新（分頁隱藏時瀏覽器自動暫停）
+    // 進度條改用單一 requestAnimationFrame 迴圈逐幀更新（含例外隔離，單次錯誤絕不會終止輪播）
     const nowMs = () => (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now());
     let lastFrame = nowMs();
+    state.lastFrameWallMs = Date.now();
     const frameLoop = (ts) => {
       const curTs = typeof ts === 'number' ? ts : nowMs();
       const dt = Math.min(2000, Math.max(0, curTs - lastFrame));
       lastFrame = curTs;
-      if (!document.hidden) {
-        tickNewsRotate(dt);
-        tickPhotoSlideshow(dt);
-      }
-      if (typeof requestAnimationFrame === 'function') {
-        frameRafId = requestAnimationFrame(frameLoop);
+      state.lastFrameWallMs = Date.now();
+      try {
+        if (!document.hidden) {
+          try { tickNewsRotate(dt); } catch (err) { console.warn('news tick error:', err); }
+          try { tickPhotoSlideshow(dt); } catch (err) { console.warn('photo tick error:', err); }
+        }
+      } finally {
+        if (initialized && typeof requestAnimationFrame === 'function') {
+          frameRafId = requestAnimationFrame(frameLoop);
+        } else {
+          frameRafId = 0;
+        }
       }
     };
+    frameLoopFn = frameLoop;
     if (typeof requestAnimationFrame === 'function') {
       frameRafId = requestAnimationFrame(frameLoop);
     } else {

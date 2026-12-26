@@ -12,7 +12,7 @@
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/svg+xml" href="./icon.svg" />
   <link rel="apple-touch-icon" href="./icon.svg" />
-  <link rel="stylesheet" href="./styles.css?v=20261225j" />
+  <link rel="stylesheet" href="./styles.css?v=20261225k" />
 </head>
 <body>
   <div id="app" class="dashboard">
@@ -40,13 +40,19 @@
               <div id="clockDigits" class="clock-digits face-modern" aria-label="目前時間" title="點擊切換數位錶面">
                 <span id="clockHM" class="clock-hm">--:--</span><span id="clockSec" class="clock-sec">:00</span>
               </div>
-              <button id="btnCycleDigitalFace" class="clock-face-chip" type="button" title="切換數位錶面">經典數位 ↻</button>
             </div>
-            <div class="clock-date-row">
-              <span id="dateGregorian" class="date-main">----年--月--日</span>
-              <span class="date-sep">·</span>
-              <span id="dateLunar" class="date-lunar">農曆--</span>
-              <span id="todayHolidayBadge" class="holiday-pill hidden"></span>
+            <div class="clock-date-bar">
+              <div class="clock-date-row">
+                <span id="dateGregorian" class="date-main">----年--月--日</span>
+                <span class="date-sep">·</span>
+                <span id="dateLunar" class="date-lunar">農曆--</span>
+                <span id="todayHolidayBadge" class="holiday-pill hidden"></span>
+              </div>
+              <div class="clock-quick-controls">
+                <button id="btnClockSmaller" class="clock-size-btn" type="button" title="縮小時間顯示" aria-label="縮小時間">A−</button>
+                <button id="btnClockLarger" class="clock-size-btn" type="button" title="放大時間顯示" aria-label="放大時間">A+</button>
+                <button id="btnCycleDigitalFace" class="clock-face-chip" type="button" title="切換數位錶面">經典數位 ↻</button>
+              </div>
             </div>
           </div>
           <!-- Analog View -->
@@ -55,12 +61,16 @@
             <div class="clock-analog-meta">
               <div class="clock-analog-top">
                 <span id="clockAnalogDigital" class="clock-analog-digital">--:--:--</span>
-                <button id="btnCycleAnalogFace" class="clock-face-chip" type="button" title="切換類比錶面">經典紳士 ↻</button>
               </div>
               <div id="dateGregorianAnalog" class="date-main">----年--月--日</div>
               <div class="clock-date-row">
                 <span id="dateLunarAnalog" class="date-lunar">農曆--</span>
                 <span id="todayHolidayBadgeAnalog" class="holiday-pill hidden"></span>
+              </div>
+              <div class="clock-quick-controls analog-quick">
+                <button id="btnClockSmallerAnalog" class="clock-size-btn" type="button" title="縮小類比錶面" aria-label="縮小錶面">A−</button>
+                <button id="btnClockLargerAnalog" class="clock-size-btn" type="button" title="放大類比錶面" aria-label="放大錶面">A+</button>
+                <button id="btnCycleAnalogFace" class="clock-face-chip" type="button" title="切換類比錶面">經典紳士 ↻</button>
               </div>
             </div>
           </div>
@@ -617,7 +627,7 @@
   <div id="settingsModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
     <div class="modal-box settings-modal-box">
       <header class="modal-header">
-        <h3>看板設定 <span class="version-badge">v2.9</span></h3>
+        <h3>看板設定 <span class="version-badge">v2.10</span></h3>
         <button id="btnCloseSettings" class="modal-close" type="button">✕</button>
       </header>
 
@@ -746,6 +756,20 @@
           </div>
           <div id="clockFaceGrid" class="clock-face-grid is-digital"></div>
 
+          <div class="clock-scale-box">
+            <div class="clock-scale-head">
+              <label class="field-label" for="setClockScale" style="margin: 0;">時鐘字體／錶面大小</label>
+              <strong id="clockScaleBadge" class="clock-scale-badge">115%</strong>
+            </div>
+            <input id="setClockScale" class="clock-scale-slider" type="range" min="80" max="150" step="5" value="115" aria-label="時鐘大小百分比" />
+            <div id="clockScalePresets" class="clock-scale-presets">
+              <button class="mini-pill" type="button" data-cscale="0.9">小 90%</button>
+              <button class="mini-pill active" type="button" data-cscale="1.15">標準 115%</button>
+              <button class="mini-pill" type="button" data-cscale="1.35">大 135%</button>
+              <button class="mini-pill" type="button" data-cscale="1.5">特大 150%</button>
+            </div>
+          </div>
+
           <div class="divider" style="margin: 12px 0;"></div>
 
           <div class="s-section-title">夜間微光待機（同步顯示秒數、天氣與日曆）</div>
@@ -775,7 +799,7 @@
     </div>
   </div>
 
-  <script src="./holidays-tw.js?v=20261225j"></script>
-  <script src="./app.js?v=20261225j"></script>
+  <script src="./holidays-tw.js?v=20261225k"></script>
+  <script src="./app.js?v=20261225k"></script>
 </body>
 </html>
