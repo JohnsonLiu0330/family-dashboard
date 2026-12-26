@@ -3,7 +3,7 @@
  * 家庭數位看板 — Google Apps Script 私密資料後端
  * ============================================================================
  * 功能：
- *   1. 僅讀取你的 Google Calendar「家庭」日曆（不讀取個人主日曆）
+ *   1. 讀取與新增／刪除你的 Google Calendar「家庭」日曆行程（支援醒目顏色與手機提醒；絕不存取個人主日曆）
  *   2. 抓取台灣即時新聞官方 RSS（中央社 CNA、公視 PTS、科技新報 TechNews）
  *   3. 直接讀取多本 Google 相簿共享連結（支援自動翻頁整本讀取、每批傳送、影片／原況照片識別與精準編號；無需檔案空間存取權限）
  *   4. YouTube 關鍵字搜尋（官方 YouTube Data API v3 → Innertube JSON → 網頁解析三層自動備援）
@@ -14,7 +14,7 @@
  * ============================================================================
  */
 
-const GAS_VERSION = '2.7';
+const GAS_VERSION = '2.9';
 
 // ★★★ 請修改以下設定 ★★★
 const CONFIG = {
@@ -96,6 +96,7 @@ function doGet(e) {
         supportsYtSearch: true,
         supportsPhotoBatch: true,
         supportsBus: true,
+        supportsCalendarWrite: true,
         calendarFound: !!cal,
         calendarName: cal ? cal.getName() : '未找到「' + CONFIG.CALENDAR_NAME + '」',
         albumCount: albumUrls.length,
@@ -143,6 +144,14 @@ function doGet(e) {
       return jsonResponse(handleBusRouteStops(params));
     }
 
+    if (action === 'addEvent') {
+      return jsonResponse(handleAddCalendarEvent(params));
+    }
+
+    if (action === 'deleteEvent') {
+      return jsonResponse(handleDeleteCalendarEvent(params));
+    }
+
     // 預設 action === 'all'
     const batch = getGooglePhotosBatch(albumUrls, null, reqBatchSize, 0);
     const payload = {
@@ -168,12 +177,89 @@ function jsonResponse(obj) {
 }
 
 // ==================== 1. 家庭 GOOGLE CALENDAR ====================
+const CALENDAR_EVENT_COLOR_MAP = {
+  red: '11',
+  orange: '6',
+  yellow: '5',
+  blue: '9',
+  green: '10',
+  purple: '3'
+};
+
+const CALENDAR_EVENT_COLOR_REVERSE = {
+  '11': 'red',
+  '4': 'red',
+  '6': 'orange',
+  '5': 'yellow',
+  '9': 'blue',
+  '7': 'blue',
+  '10': 'green',
+  '2': 'green',
+  '3': 'purple'
+};
+
+const HIGHLIGHT_DESC_MARKER = '[看板醒目]';
+
 function resolveFamilyCalendar() {
   if (CONFIG.CALENDAR_ID) {
     return CalendarApp.getCalendarById(CONFIG.CALENDAR_ID);
   }
   const matches = CalendarApp.getCalendarsByName(CONFIG.CALENDAR_NAME);
   return matches && matches.length ? matches[0] : null;
+}
+
+function serializeCalendarEvent(ev, tz) {
+  const isAllDay = ev.isAllDayEvent();
+  const sDate = isAllDay ? ev.getAllDayStartDate() : ev.getStartTime();
+  const dateKey = Utilities.formatDate(sDate, tz, 'yyyy-MM-dd');
+  const timeText = isAllDay ? '全天' : Utilities.formatDate(sDate, tz, 'HH:mm');
+
+  let endTimeText = '';
+  let colorName = '';
+  let rawDesc = '';
+  let reminders = [];
+
+  if (!isAllDay) {
+    try {
+      const eDate = ev.getEndTime();
+      if (eDate) endTimeText = Utilities.formatDate(eDate, tz, 'HH:mm');
+    } catch (e) {}
+  }
+  try {
+    const cCode = String((typeof ev.getColor === 'function' ? ev.getColor() : '') || '');
+    if (cCode && CALENDAR_EVENT_COLOR_REVERSE[cCode]) {
+      colorName = CALENDAR_EVENT_COLOR_REVERSE[cCode];
+    }
+  } catch (e) {}
+  try {
+    rawDesc = String((typeof ev.getDescription === 'function' ? ev.getDescription() : '') || '');
+  } catch (e) {}
+  try {
+    if (typeof ev.getPopupReminders === 'function') {
+      const list = ev.getPopupReminders() || [];
+      reminders = list
+        .map(function (m) { return parseInt(m, 10); })
+        .filter(function (m) { return isFinite(m) && m >= 0; })
+        .sort(function (a, b) { return b - a; });
+    }
+  } catch (e) {}
+
+  const highlight = Boolean(colorName) || rawDesc.indexOf(HIGHLIGHT_DESC_MARKER) !== -1;
+  const description = rawDesc.replace(/\[看板醒目\]\s*/g, '').trim().slice(0, 200);
+
+  return {
+    id: ev.getId(),
+    title: ev.getTitle() || '(無標題)',
+    dateKey: dateKey,
+    allDay: isAllDay,
+    timeText: timeText,
+    endTimeText: endTimeText,
+    startIso: sDate.toISOString(),
+    color: colorName,
+    highlight: highlight,
+    reminders: reminders,
+    description: description
+  };
 }
 
 function getFamilyCalendarEvents() {
@@ -189,23 +275,133 @@ function getFamilyCalendarEvents() {
   const results = [];
 
   for (let i = 0; i < events.length; i++) {
-    const ev = events[i];
-    const isAllDay = ev.isAllDayEvent();
-    const sDate = isAllDay ? ev.getAllDayStartDate() : ev.getStartTime();
-    const dateKey = Utilities.formatDate(sDate, tz, 'yyyy-MM-dd');
-    const timeText = isAllDay ? '全天' : Utilities.formatDate(sDate, tz, 'HH:mm');
-
-    results.push({
-      id: ev.getId(),
-      title: ev.getTitle() || '(無標題)',
-      dateKey: dateKey,
-      allDay: isAllDay,
-      timeText: timeText,
-      startIso: sDate.toISOString()
-    });
+    results.push(serializeCalendarEvent(events[i], tz));
   }
 
   return results;
+}
+
+function parseReminderMinutesParam(raw) {
+  const s = String(raw === undefined || raw === null ? '' : raw).trim().toLowerCase();
+  if (!s || s === 'none') return [];
+  const parts = s.split(',');
+  const out = [];
+  const seen = {};
+  for (let i = 0; i < parts.length && out.length < 3; i++) {
+    const m = parseInt(parts[i].trim(), 10);
+    if (!isFinite(m)) continue;
+    const clamped = Math.max(0, Math.min(40320, m));
+    if (seen[clamped]) continue;
+    seen[clamped] = true;
+    out.push(clamped);
+  }
+  return out;
+}
+
+function handleAddCalendarEvent(params) {
+  const cal = resolveFamilyCalendar();
+  if (!cal) {
+    return { error: '找不到「' + CONFIG.CALENDAR_NAME + '」日曆，請先確認 Google 日曆名稱。' };
+  }
+
+  const title = String(params.title || '').trim().slice(0, 120);
+  if (!title) {
+    return { error: '請輸入行程標題。' };
+  }
+
+  const dateStr = String(params.date || '').trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
+    return { error: '日期格式錯誤（需為 YYYY-MM-DD）。' };
+  }
+
+  const allDay = params.allDay === '1' || params.allDay === 'true';
+  const notes = String(params.notes || '').trim().slice(0, 300);
+  const highlight = params.highlight === '1' || params.highlight === 'true';
+  let colorKey = String(params.color || '').trim().toLowerCase();
+  if (highlight && !colorKey) colorKey = 'red';
+  const colorCode = CALENDAR_EVENT_COLOR_MAP[colorKey] || '';
+
+  const canSetColor = Boolean(colorCode);
+  const finalDesc = (highlight && !canSetColor)
+    ? (notes ? HIGHLIGHT_DESC_MARKER + ' ' + notes : HIGHLIGHT_DESC_MARKER)
+    : notes;
+  const options = finalDesc ? { description: finalDesc } : {};
+
+  const calTz = (typeof cal.getTimeZone === 'function' && cal.getTimeZone()) || 'Asia/Taipei';
+  let ev;
+
+  if (allDay) {
+    let dayDate;
+    if (typeof Utilities.parseDate === 'function') {
+      dayDate = Utilities.parseDate(dateStr + ' 12:00:00', calTz, 'yyyy-MM-dd HH:mm:ss');
+    } else {
+      dayDate = new Date(dateStr + 'T12:00:00+08:00');
+    }
+    ev = cal.createAllDayEvent(title, dayDate, options);
+  } else {
+    const startTime = /^\d{2}:\d{2}$/.test(String(params.startTime || '').trim())
+      ? String(params.startTime).trim()
+      : '09:00';
+    const startDate = new Date(dateStr + 'T' + startTime + ':00+08:00');
+    if (isNaN(startDate.getTime())) {
+      return { error: '開始時間格式錯誤。' };
+    }
+    const rawEnd = String(params.endTime || '').trim();
+    let endDate = null;
+    if (/^\d{2}:\d{2}$/.test(rawEnd)) {
+      const candidate = new Date(dateStr + 'T' + rawEnd + ':00+08:00');
+      if (!isNaN(candidate.getTime()) && candidate.getTime() > startDate.getTime()) {
+        endDate = candidate;
+      }
+    }
+    if (!endDate) {
+      endDate = new Date(startDate.getTime() + 60 * 60 * 1000);
+    }
+    ev = cal.createEvent(title, startDate, endDate, options);
+  }
+
+  if (colorCode && typeof ev.setColor === 'function') {
+    try { ev.setColor(colorCode); } catch (e) {}
+  }
+
+  const reminderMins = parseReminderMinutesParam(params.reminders);
+  if (typeof ev.removeAllReminders === 'function') {
+    try { ev.removeAllReminders(); } catch (e) {}
+  }
+  if (typeof ev.addPopupReminder === 'function') {
+    for (let i = 0; i < reminderMins.length; i++) {
+      try { ev.addPopupReminder(reminderMins[i]); } catch (e) {}
+    }
+  }
+
+  return {
+    ok: true,
+    gasVersion: GAS_VERSION,
+    event: serializeCalendarEvent(ev, 'Asia/Taipei'),
+    calendar: getFamilyCalendarEvents()
+  };
+}
+
+function handleDeleteCalendarEvent(params) {
+  const cal = resolveFamilyCalendar();
+  if (!cal) {
+    return { error: '找不到「' + CONFIG.CALENDAR_NAME + '」日曆，請先確認 Google 日曆名稱。' };
+  }
+  const eventId = String(params.eventId || '').trim();
+  if (!eventId) {
+    return { error: '缺少行程 ID。' };
+  }
+  const ev = cal.getEventById(eventId);
+  if (!ev) {
+    return { error: '找不到該筆行程（可能已被刪除）。' };
+  }
+  ev.deleteEvent();
+  return {
+    ok: true,
+    gasVersion: GAS_VERSION,
+    deletedId: eventId,
+    calendar: getFamilyCalendarEvents()
+  };
 }
 
 // ==================== 2. 即時新聞 RSS ====================

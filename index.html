@@ -12,7 +12,7 @@
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/svg+xml" href="./icon.svg" />
   <link rel="apple-touch-icon" href="./icon.svg" />
-  <link rel="stylesheet" href="./styles.css?v=20261225i" />
+  <link rel="stylesheet" href="./styles.css?v=20261225j" />
 </head>
 <body>
   <div id="app" class="dashboard">
@@ -110,30 +110,6 @@
             <div class="forecast-item"><div class="fc-day">後天</div><div class="fc-icon">⛅</div><div class="fc-rain">--%</div><div class="fc-temps">--° / --°</div></div>
           </div>
         </div>
-
-        <div class="divider bus-divider"></div>
-
-        <!-- REAL-TIME BUS SECTION -->
-        <div id="busBlock" class="bus-block" aria-label="公車即時動態">
-          <div class="bus-header">
-            <div class="bus-title-group">
-              <span class="bus-title">🚌 公車</span>
-              <div class="bus-mode-pills">
-                <button id="btnBusModeNearby" class="bus-mode-pill active" type="button">📍 附近</button>
-                <button id="btnBusModeWatch" class="bus-mode-pill hidden" type="button">⭐ 關注</button>
-              </div>
-            </div>
-            <div class="bus-actions">
-              <span id="busUpdatedLabel" class="bus-updated">--</span>
-              <button id="btnBusRefresh" class="bus-icon-btn" type="button" title="更新公車即時動態" aria-label="更新公車">↻</button>
-              <button id="btnBusConfig" class="bus-icon-btn" type="button" title="指定站牌或公車號碼" aria-label="設定公車">🔍</button>
-            </div>
-          </div>
-          <div id="busStopBar" class="bus-stop-bar hidden" aria-label="選擇站牌或篩選"></div>
-          <ul id="busList" class="bus-list">
-            <li class="bus-empty">正在查詢附近公車即時動態…</li>
-          </ul>
-        </div>
       </article>
 
       <div id="splitLeftRows" class="splitter splitter-h" role="separator" aria-orientation="horizontal" aria-label="調整時鐘天氣與日曆高度比例" title="拖曳調整高度，雙擊恢復預設" tabindex="0"><span class="splitter-grip"></span></div>
@@ -163,7 +139,10 @@
         <div class="events-section">
           <div class="events-header">
             <span id="eventsHeading" class="events-heading">未來 7 天家庭行程</span>
-            <button id="btnResetDayFilter" class="mini-pill hidden" type="button">顯示全部 7 天</button>
+            <div class="events-header-actions">
+              <button id="btnResetDayFilter" class="mini-pill hidden" type="button">顯示全部 7 天</button>
+              <button id="btnAddEvent" class="mini-pill cal-add-btn" type="button" title="新增家庭行程並同步手機提醒">＋ 新增行程</button>
+            </div>
           </div>
           <ul id="eventsList" class="events-list">
             <li class="event-empty">正在整理近期行程…</li>
@@ -195,13 +174,8 @@
               <button id="btnCustomUrl" class="chip-btn" type="button" title="貼上任意 YouTube 連結">＋ 貼網址</button>
               <button id="btnTheater" class="chip-btn" type="button" title="劇院放大模式">⤢ 放大</button>
             </div>
-            <!-- Photo mode actions -->
-            <div id="photoHeaderActions" class="action-group hidden">
-              <span id="photoCounter" class="meta-pill">0 / 0</span>
-              <button id="btnPhotoNextBatch" class="chip-btn hidden" type="button" title="直接換下一批相片">⏭ 換批</button>
-              <button id="btnPhotoFavsModal" class="chip-btn" type="button" title="檢視收藏精選與編號查詢">❤️ 精選 <span id="photoFavCount">0</span></button>
-              <button id="btnPhotoFullscreen" class="chip-btn accent" type="button" title="全螢幕數位相框">⛶ 全螢幕</button>
-            </div>
+            <!-- Photo mode hint (controls integrated inside stage overlay, hidden by default) -->
+            <span id="photoHeaderHint" class="photo-header-hint hidden">輕觸畫面顯示控制列</span>
           </div>
         </header>
 
@@ -237,7 +211,7 @@
 
         <!-- STAGE: FAMILY PHOTO ALBUM VIEW -->
         <div id="photoPane" class="media-stage hidden">
-          <div id="photoStage" class="photo-stage" title="點擊畫面可暫停／繼續輪播">
+          <div id="photoStage" class="photo-stage" title="點擊畫面顯示控制列">
             <div id="photoLayerA" class="photo-layer active">
               <img class="photo-bg" alt="" aria-hidden="true" />
               <img class="photo-fg" alt="家庭相簿照片" />
@@ -249,7 +223,41 @@
             <video id="photoVideo" class="photo-video hidden" muted autoplay playsinline webkit-playsinline preload="auto"></video>
             <div class="photo-stage-top">
               <span id="photoPausedBadge" class="photo-paused-badge hidden">⏸ 已暫停輪播</span>
-              <button id="photoCodeBadge" class="photo-code-badge hidden" type="button" title="點擊可依編號跳轉相片">#1</button>
+            </div>
+            <div id="photoOverlay" class="photo-overlay">
+              <div class="photo-overlay-top">
+                <button id="photoCodeBadge" class="photo-code-badge hidden" type="button" title="點擊可依編號跳轉相片">#1</button>
+                <div id="photoHeaderActions" class="action-group photo-overlay-actions">
+                  <span id="photoCounter" class="meta-pill">0 / 0</span>
+                  <button id="btnPhotoNextBatch" class="chip-btn hidden" type="button" title="直接換下一批相片">⏭ 換批</button>
+                  <button id="btnPhotoFavsModal" class="chip-btn" type="button" title="檢視收藏精選與編號查詢">❤️ 精選 <span id="photoFavCount">0</span></button>
+                  <button id="btnPhotoFullscreen" class="chip-btn accent" type="button" title="全螢幕數位相框">⛶ 全螢幕</button>
+                </div>
+              </div>
+              <div class="photo-controls photo-overlay-bar">
+                <div class="photo-nav-group">
+                  <button id="btnPhotoPrev" class="icon-ctrl" type="button" aria-label="上一張">
+                    <svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor"><path d="M11 3L5 8l6 5V3z"/></svg>
+                  </button>
+                  <button id="btnPhotoPlayPause" class="pause-pill-btn" type="button" aria-label="暫停或繼續">⏸ 暫停</button>
+                  <button id="btnPhotoNext" class="icon-ctrl" type="button" aria-label="下一張">
+                    <svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor"><path d="M5 3l6 5-6 5V3z"/></svg>
+                  </button>
+                </div>
+                <div class="photo-progress-track">
+                  <div id="photoProgressBar" class="photo-progress-fill"></div>
+                </div>
+                <div class="photo-meta-group">
+                  <button id="btnPhotoFav" class="mini-pill fav-pill" type="button" title="加入看板精選收藏">🤍 收藏</button>
+                  <a id="btnPhotoOpenGoogle" class="mini-pill hidden" href="#" target="_blank" rel="noopener noreferrer" title="在 Google 相簿開啟此張按愛心">↗ 相簿</a>
+                  <button id="btnPhotoMute" class="mini-pill hidden" type="button" title="切換影片靜音／開啟聲音">🔇 靜音</button>
+                  <button id="btnPhotoShuffle" class="mini-pill active" type="button" title="切換隨機或依序">🔀 隨機</button>
+                  <span id="photoIntervalLabel" class="mini-pill static">20秒</span>
+                </div>
+              </div>
+            </div>
+            <div class="photo-edge-progress" aria-hidden="true">
+              <div id="photoEdgeProgressBar" class="photo-progress-fill"></div>
             </div>
             <div id="photoEmptyState" class="photo-empty hidden">
               <div class="photo-empty-icon">🖼️</div>
@@ -265,40 +273,20 @@
               </div>
             </div>
           </div>
-          <div class="photo-controls">
-            <div class="photo-nav-group">
-              <button id="btnPhotoPrev" class="icon-ctrl" type="button" aria-label="上一張">
-                <svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor"><path d="M11 3L5 8l6 5V3z"/></svg>
-              </button>
-              <button id="btnPhotoPlayPause" class="pause-pill-btn" type="button" aria-label="暫停或繼續">⏸ 暫停</button>
-              <button id="btnPhotoNext" class="icon-ctrl" type="button" aria-label="下一張">
-                <svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor"><path d="M5 3l6 5-6 5V3z"/></svg>
-              </button>
-            </div>
-            <div class="photo-progress-track">
-              <div id="photoProgressBar" class="photo-progress-fill"></div>
-            </div>
-            <div class="photo-meta-group">
-              <button id="btnPhotoFav" class="mini-pill fav-pill" type="button" title="加入看板精選收藏">🤍 收藏</button>
-              <a id="btnPhotoOpenGoogle" class="mini-pill hidden" href="#" target="_blank" rel="noopener noreferrer" title="在 Google 相簿開啟此張按愛心">↗ 相簿</a>
-              <button id="btnPhotoMute" class="mini-pill hidden" type="button" title="切換影片靜音／開啟聲音">🔇 靜音</button>
-              <button id="btnPhotoShuffle" class="mini-pill active" type="button" title="切換隨機或依序">🔀 隨機</button>
-              <span id="photoIntervalLabel" class="mini-pill static">20秒</span>
-            </div>
-          </div>
         </div>
       </article>
 
       <div id="splitRightRows" class="splitter splitter-h" role="separator" aria-orientation="horizontal" aria-label="調整影音與新聞高度比例" title="拖曳調整高度，雙擊恢復預設" tabindex="0"><span class="splitter-grip"></span></div>
 
-      <!-- LIVE NEWS CARD -->
+      <!-- LIVE NEWS & BUS CARD -->
       <article id="newsCard" class="card news-card">
         <header class="card-header news-header">
           <div class="news-title-group">
-            <h2 class="card-title">即時新聞重點</h2>
+            <h2 class="card-title">即時資訊</h2>
             <div class="news-tabs" role="tablist">
-              <button id="newsTabTaiwan" class="news-tab active" type="button">台灣焦點</button>
-              <button id="newsTabIntl" class="news-tab" type="button">國際／財經科技</button>
+              <button id="newsTabTaiwan" class="news-tab active" role="tab" aria-selected="true" type="button">台灣焦點</button>
+              <button id="newsTabIntl" class="news-tab" role="tab" aria-selected="false" type="button">國際／財經科技</button>
+              <button id="newsTabBus" class="news-tab bus-tab" role="tab" aria-selected="false" type="button">🚌 公車</button>
             </div>
           </div>
           <div class="news-status-group">
@@ -311,6 +299,26 @@
         <ul id="newsList" class="news-list" aria-live="polite">
           <li class="news-skeleton">正在載入最新新聞重點…</li>
         </ul>
+        <!-- REAL-TIME BUS SECTION -->
+        <div id="busBlock" class="bus-block hidden" aria-label="公車即時動態">
+          <div class="bus-header">
+            <div class="bus-title-group">
+              <div class="bus-mode-pills">
+                <button id="btnBusModeNearby" class="bus-mode-pill active" type="button">📍 附近</button>
+                <button id="btnBusModeWatch" class="bus-mode-pill hidden" type="button">⭐ 關注</button>
+              </div>
+            </div>
+            <div class="bus-actions">
+              <span id="busUpdatedLabel" class="bus-updated">--</span>
+              <button id="btnBusRefresh" class="bus-icon-btn" type="button" title="更新公車即時動態" aria-label="更新公車">↻</button>
+              <button id="btnBusConfig" class="bus-icon-btn" type="button" title="指定站牌或公車號碼" aria-label="設定公車">🔍</button>
+            </div>
+          </div>
+          <div id="busStopBar" class="bus-stop-bar hidden" aria-label="選擇站牌或篩選"></div>
+          <ul id="busList" class="bus-list">
+            <li class="bus-empty">正在查詢附近公車即時動態…</li>
+          </ul>
+        </div>
       </article>
     </section>
   </div>
@@ -346,6 +354,9 @@
       <a id="btnFsOpenGoogle" class="fs-btn hidden" href="#" target="_blank" rel="noopener noreferrer">❤️ Google 相簿 ↗</a>
       <button id="btnFsMute" class="fs-btn hidden" type="button">🔇 靜音</button>
       <button id="btnFsExit" class="fs-btn primary" type="button">✕ 返回看板</button>
+    </div>
+    <div class="fs-edge-progress" aria-hidden="true">
+      <div id="fsProgressBar" class="photo-progress-fill"></div>
     </div>
   </div>
 
@@ -512,11 +523,101 @@
     </div>
   </div>
 
+  <!-- ==================== ADD CALENDAR EVENT MODAL ==================== -->
+  <div id="addEventModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="新增家庭行程">
+    <div class="modal-box compact-modal">
+      <header class="modal-header">
+        <h3>新增家庭行程</h3>
+        <button id="btnCloseAddEvent" class="modal-close" type="button" aria-label="關閉">✕</button>
+      </header>
+      <form id="addEventForm" class="modal-body add-event-form" autocomplete="off">
+        <label class="field-label" for="inputEventTitle">行程標題</label>
+        <input id="inputEventTitle" class="text-input" type="text" maxlength="120" required placeholder="例如：彤彤打預防針、宇恆才藝課、家庭聚餐" />
+
+        <div class="event-date-row">
+          <div class="event-date-field">
+            <label class="field-label" for="inputEventDate">日期</label>
+            <input id="inputEventDate" class="text-input" type="date" required />
+          </div>
+          <label class="check-row event-allday-check">
+            <input id="inputEventAllDay" type="checkbox" />
+            <span>全天行程</span>
+          </label>
+        </div>
+
+        <div id="eventTimeRow" class="two-col">
+          <div>
+            <label class="field-label" for="inputEventStart">開始時間</label>
+            <input id="inputEventStart" class="text-input" type="time" value="09:00" />
+          </div>
+          <div>
+            <label class="field-label" for="inputEventEnd">結束時間</label>
+            <input id="inputEventEnd" class="text-input" type="time" value="10:00" />
+          </div>
+        </div>
+
+        <label class="field-label" for="selectEventReminder">手機提醒（同步 Google 日曆通知）</label>
+        <select id="selectEventReminder" class="text-input">
+          <option value="30">開始前 30 分鐘（預設）</option>
+          <option value="10">開始前 10 分鐘</option>
+          <option value="60">開始前 1 小時</option>
+          <option value="1440">1 天前</option>
+          <option value="1440,30">1 天前 ＋ 30 分鐘前</option>
+          <option value="none">不提醒</option>
+        </select>
+
+        <div class="event-highlight-row">
+          <label class="check-row">
+            <input id="inputEventHighlight" type="checkbox" checked />
+            <span>在看板醒目顯示（同步日曆顏色）</span>
+          </label>
+          <div id="eventColorPicker" class="color-swatch-row" role="radiogroup" aria-label="醒目標記顏色">
+            <button class="color-swatch sw-red active" type="button" data-ev-color="red" title="紅色（最重要）" aria-label="紅色"></button>
+            <button class="color-swatch sw-orange" type="button" data-ev-color="orange" title="橘色" aria-label="橘色"></button>
+            <button class="color-swatch sw-yellow" type="button" data-ev-color="yellow" title="黃色" aria-label="黃色"></button>
+            <button class="color-swatch sw-blue" type="button" data-ev-color="blue" title="藍色" aria-label="藍色"></button>
+          </div>
+        </div>
+
+        <label class="field-label" for="inputEventNotes">備註或地點（選填）</label>
+        <input id="inputEventNotes" class="text-input" type="text" maxlength="200" placeholder="例如：診所地址、要帶健保卡" />
+
+        <div id="addEventStatus" class="s-hint hidden"></div>
+        <button id="btnAddEventGoGas" class="chip-btn hidden" type="button">⚙️ 前往設定 GAS 連線</button>
+
+        <footer class="modal-footer add-event-footer">
+          <button id="btnCancelAddEvent" class="chip-btn" type="button">取消</button>
+          <button id="btnSubmitEvent" class="chip-btn accent" type="submit">✓ 新增並同步提醒</button>
+        </footer>
+      </form>
+    </div>
+  </div>
+
+  <!-- ==================== EVENT DETAIL MODAL ==================== -->
+  <div id="eventDetailModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="行程詳情">
+    <div class="modal-box compact-modal">
+      <header class="modal-header">
+        <h3 id="edTitle">行程詳情</h3>
+        <button id="btnCloseEventDetail" class="modal-close" type="button" aria-label="關閉">✕</button>
+      </header>
+      <div class="modal-body event-detail-body">
+        <div id="edWhen" class="event-detail-meta"></div>
+        <div id="edReminders" class="event-detail-rem hidden"></div>
+        <p id="edDesc" class="event-detail-desc hidden"></p>
+        <div id="edStatus" class="s-hint hidden"></div>
+      </div>
+      <footer class="modal-footer">
+        <button id="btnDeleteEvent" class="chip-btn danger-pill hidden" type="button">🗑 刪除行程</button>
+        <button id="btnCloseEventDetail2" class="chip-btn" type="button">關閉</button>
+      </footer>
+    </div>
+  </div>
+
   <!-- ==================== SETTINGS MODAL ==================== -->
   <div id="settingsModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
     <div class="modal-box settings-modal-box">
       <header class="modal-header">
-        <h3>看板設定 <span class="version-badge">v2.8</span></h3>
+        <h3>看板設定 <span class="version-badge">v2.9</span></h3>
         <button id="btnCloseSettings" class="modal-close" type="button">✕</button>
       </header>
 
@@ -674,7 +775,7 @@
     </div>
   </div>
 
-  <script src="./holidays-tw.js?v=20261225i"></script>
-  <script src="./app.js?v=20261225i"></script>
+  <script src="./holidays-tw.js?v=20261225j"></script>
+  <script src="./app.js?v=20261225j"></script>
 </body>
 </html>
