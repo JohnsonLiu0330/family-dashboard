@@ -12,20 +12,21 @@
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/svg+xml" href="./icon.svg" />
   <link rel="apple-touch-icon" href="./icon.svg" />
-  <link rel="stylesheet" href="./styles.css?v=20261225l" />
+  <link rel="stylesheet" href="./styles.css?v=20261226a" />
 </head>
 <body>
   <div id="app" class="dashboard">
     <!-- ==================== LEFT COLUMN: CLOCK + WEATHER + CALENDAR ==================== -->
     <section id="colInfo" class="col-pane col-info">
-      <!-- CLOCK & DUAL-LOCATION 3-DAY WEATHER CARD -->
-      <article id="clockWeatherCard" class="card clock-weather-card">
+      <!-- INDEPENDENT RESIZABLE CLOCK CARD -->
+      <article id="clockCard" class="card clock-card">
         <div class="clock-top-bar">
           <div class="sync-status">
             <span id="syncDot" class="sync-dot"></span>
             <span id="syncText">準備更新…</span>
           </div>
           <div class="utility-btns">
+            <button id="btnToggleTheme" class="util-btn" type="button" title="切換外觀主題（跟隨系統／深色／淺色）" aria-label="切換外觀主題">🌓</button>
             <button id="btnToggleClockMode" class="util-btn" type="button" title="切換數位／類比時鐘">🕒</button>
             <button id="btnRefreshNow" class="util-btn" type="button" title="立即更新全部資料">↻</button>
             <button id="btnNightNow" class="util-btn" type="button" title="立即進入夜間微光時鐘">🌙</button>
@@ -75,10 +76,12 @@
             </div>
           </div>
         </div>
+      </article>
 
-        <div class="divider"></div>
+      <div id="splitLeftClock" class="splitter splitter-h" role="separator" aria-orientation="horizontal" aria-label="調整時鐘區塊高度" title="拖曳調整時鐘高度，雙擊恢復預設" tabindex="0"><span class="splitter-grip"></span></div>
 
-        <!-- WEATHER SECTION -->
+      <!-- DUAL-LOCATION 3-DAY WEATHER CARD -->
+      <article id="weatherCard" class="card weather-card">
         <div class="weather-block">
           <div class="loc-pills">
             <button id="locPill0" class="loc-pill active" type="button">
@@ -122,7 +125,7 @@
         </div>
       </article>
 
-      <div id="splitLeftRows" class="splitter splitter-h" role="separator" aria-orientation="horizontal" aria-label="調整時鐘天氣與日曆高度比例" title="拖曳調整高度，雙擊恢復預設" tabindex="0"><span class="splitter-grip"></span></div>
+      <div id="splitLeftWeather" class="splitter splitter-h" role="separator" aria-orientation="horizontal" aria-label="調整天氣與日曆高度比例" title="拖曳調整天氣與日曆高度，雙擊恢復預設" tabindex="0"><span class="splitter-grip"></span></div>
 
       <!-- MONTHLY CALENDAR + 7-DAY FAMILY SCHEDULE CARD -->
       <article id="calendarCard" class="card calendar-card">
@@ -629,7 +632,7 @@
   <div id="settingsModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
     <div class="modal-box settings-modal-box">
       <header class="modal-header">
-        <h3>看板設定 <span class="version-badge">v2.11</span></h3>
+        <h3>看板設定 <span class="version-badge">v2.12</span></h3>
         <button id="btnCloseSettings" class="modal-close" type="button">✕</button>
       </header>
 
@@ -639,7 +642,7 @@
         <button class="s-tab" data-stab="weather" type="button">⛅ 天氣地點</button>
         <button class="s-tab" data-stab="bus" type="button">🚌 公車動態</button>
         <button class="s-tab" data-stab="youtube" type="button">📺 YouTube</button>
-        <button class="s-tab" data-stab="night" type="button">🕒 時鐘與夜間</button>
+        <button class="s-tab" data-stab="night" type="button">🎨 外觀與夜間</button>
       </div>
 
       <div class="settings-body">
@@ -749,9 +752,19 @@
           </div>
         </div>
 
-        <!-- TAB: CLOCK & NIGHT STANDBY -->
+        <!-- TAB: APPEARANCE, CLOCK & NIGHT STANDBY -->
         <div id="stab-night" class="s-panel">
-          <div class="s-section-title">時鐘模式與錶面樣式</div>
+          <div class="s-section-title">整體外觀主題</div>
+          <div id="themeModeGroup" class="theme-mode-toggle" role="radiogroup" aria-label="整體外觀主題">
+            <button id="btnSetThemeSystem" class="chip-btn active" type="button" data-theme-mode="system">🌓 跟隨系統</button>
+            <button id="btnSetThemeDark" class="chip-btn" type="button" data-theme-mode="dark">🌑 深色模式</button>
+            <button id="btnSetThemeLight" class="chip-btn" type="button" data-theme-mode="light">☀️ 淺色模式</button>
+          </div>
+          <p id="themeModeHint" class="s-hint" style="margin-top: 6px;">跟隨 iPadOS 系統深淺色設定自動切換（夜間微光待機固定為深色護眼）。</p>
+
+          <div class="divider" style="margin: 12px 0;"></div>
+
+          <div class="s-section-title">時鐘模式與錶面樣式（類比指針為連續平滑移動）</div>
           <div class="clock-mode-toggle">
             <button id="btnSetClockDigital" class="chip-btn active" type="button">🔢 數位時鐘</button>
             <button id="btnSetClockAnalog" class="chip-btn" type="button">🕒 類比時鐘</button>
@@ -801,7 +814,7 @@
     </div>
   </div>
 
-  <script src="./holidays-tw.js?v=20261225l"></script>
-  <script src="./app.js?v=20261225l"></script>
+  <script src="./holidays-tw.js?v=20261226a"></script>
+  <script src="./app.js?v=20261226a"></script>
 </body>
 </html>

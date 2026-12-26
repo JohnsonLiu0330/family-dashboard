@@ -37,7 +37,8 @@
 
   const DEFAULT_LAYOUT = {
     colLeftPct: 34,
-    leftTopPct: 45,
+    leftClockPct: 25,
+    leftWeatherPct: 22,
     rightTopPct: 70
   };
 
@@ -51,7 +52,8 @@
     photoInterval: 20,          // seconds
     photoOrder: 'shuffle',      // 'shuffle' | 'sequential'
     favoritePhotos: [],         // 本機精選收藏（最多 300 筆）
-    layoutVersion: 3,
+    layoutVersion: 4,
+    themeMode: 'system',        // 'system' | 'dark' | 'light'
     clockMode: 'digital',       // 'digital' | 'analog'
     clockScale: 1.15,           // 0.80 - 1.50
     digitalFace: 'modern',      // 'modern' | 'flip' | 'led'
@@ -165,6 +167,11 @@
     return Math.round(clamped * 20) / 20;
   }
 
+  function normalizeThemeMode(val) {
+    if (val === 'light' || val === 'dark' || val === 'system') return val;
+    return DEFAULT_CONFIG.themeMode;
+  }
+
   function fetchWithTimeout(url, timeoutMs = 20000) {
     if (typeof AbortController !== 'function') return fetch(url);
     const ctrl = new AbortController();
@@ -182,9 +189,18 @@
 
   function normalizeLayout(raw) {
     const src = raw && typeof raw === 'object' ? raw : {};
+    let leftClockPct = clampNumber(src.leftClockPct, 16, 58, DEFAULT_LAYOUT.leftClockPct);
+    let leftWeatherPct = clampNumber(src.leftWeatherPct, 16, 48, DEFAULT_LAYOUT.leftWeatherPct);
+    if (leftClockPct + leftWeatherPct > 74) {
+      leftWeatherPct = clampNumber(74 - leftClockPct, 16, 48, 16);
+      if (leftClockPct + leftWeatherPct > 74) {
+        leftClockPct = clampNumber(74 - leftWeatherPct, 16, 58, 58);
+      }
+    }
     return {
       colLeftPct: clampNumber(src.colLeftPct, 26, 52, DEFAULT_LAYOUT.colLeftPct),
-      leftTopPct: clampNumber(src.leftTopPct, 32, 62, DEFAULT_LAYOUT.leftTopPct),
+      leftClockPct,
+      leftWeatherPct,
       rightTopPct: clampNumber(src.rightTopPct, 42, 82, DEFAULT_LAYOUT.rightTopPct)
     };
   }
@@ -224,12 +240,14 @@
             .slice(0, 300)
         : [];
       const rawLayout = parsed.layout && typeof parsed.layout === 'object' ? { ...parsed.layout } : { ...DEFAULT_LAYOUT };
-      if (!parsed.layoutVersion || Number(parsed.layoutVersion) < 3) {
-        // v2.9：公車搬到右下新聞頁籤後，左上時鐘天氣區可以縮小，把高度還給日曆
-        rawLayout.leftTopPct = DEFAULT_LAYOUT.leftTopPct;
+      if (!parsed.layoutVersion || Number(parsed.layoutVersion) < 4) {
+        // v2.12：時鐘與天氣拆分為獨立可調整區塊（左欄三列）
+        rawLayout.leftClockPct = DEFAULT_LAYOUT.leftClockPct;
+        rawLayout.leftWeatherPct = DEFAULT_LAYOUT.leftWeatherPct;
       }
       const validWatches = normalizeBusWatches(parsed.busWatches);
       const busMode = validWatches.length > 0 && parsed.busMode === 'watch' ? 'watch' : 'nearby';
+      const themeMode = normalizeThemeMode(parsed.themeMode);
       const clockMode = parsed.clockMode === 'analog' ? 'analog' : 'digital';
       const clockScale = normalizeClockScale(parsed.clockScale);
       const digitalFace = DIGITAL_FACES.some((f) => f.id === parsed.digitalFace) ? parsed.digitalFace : 'modern';
@@ -242,7 +260,8 @@
         ...parsed,
         photoAlbumsText: migratedAlbums,
         favoritePhotos: validFavorites,
-        layoutVersion: 3,
+        layoutVersion: 4,
+        themeMode,
         clockMode,
         clockScale,
         digitalFace,
@@ -300,45 +319,137 @@
       .replace(/"/g, '&quot;');
   }
 
+  // ==================== THEME ENGINE (SYSTEM / DARK / LIGHT) ====================
+  function resolveEffectiveTheme(mode = config.themeMode) {
+    const m = normalizeThemeMode(mode);
+    if (m === 'light' || m === 'dark') return m;
+    try {
+      if (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches) {
+        return 'light';
+      }
+    } catch {}
+    return 'dark';
+  }
+
+  function isLightThemeActive() {
+    const root = document.documentElement;
+    if (root && root.dataset && root.dataset.theme) {
+      return root.dataset.theme === 'light';
+    }
+    return resolveEffectiveTheme(config.themeMode) === 'light';
+  }
+
+  function syncThemeToggleButton(mode = config.themeMode) {
+    const btn = $('btnToggleTheme');
+    if (!btn) return;
+    const m = normalizeThemeMode(mode);
+    const eff = resolveEffectiveTheme(m);
+    if (m === 'light') {
+      btn.textContent = '☀️';
+      btn.title = '外觀主題：淺色模式（點擊切換）';
+    } else if (m === 'dark') {
+      btn.textContent = '🌑';
+      btn.title = '外觀主題：深色模式（點擊切換）';
+    } else {
+      btn.textContent = '🌓';
+      btn.title = `外觀主題：跟隨系統（目前${eff === 'light' ? '淺色' : '深色'}，點擊切換）`;
+    }
+  }
+
+  function applyTheme(mode = config.themeMode, rebuildClock = true) {
+    const normalized = normalizeThemeMode(mode);
+    const effective = resolveEffectiveTheme(normalized);
+    const root = document.documentElement;
+    if (root) {
+      if (root.dataset) {
+        root.dataset.theme = effective;
+        root.dataset.themeMode = normalized;
+      } else if (typeof root.setAttribute === 'function') {
+        root.setAttribute('data-theme', effective);
+        root.setAttribute('data-theme-mode', normalized);
+      }
+      if (root.style) root.style.colorScheme = effective;
+    }
+    if (typeof document.querySelector === 'function') {
+      const metaTheme = document.querySelector('meta[name="theme-color"]');
+      if (metaTheme && typeof metaTheme.setAttribute === 'function') {
+        metaTheme.setAttribute('content', effective === 'light' ? '#e8eef5' : '#0b0f14');
+      }
+    }
+    syncThemeToggleButton(normalized);
+    if (rebuildClock && initialized && config.clockMode === 'analog') {
+      applyClockAppearance();
+    }
+    return effective;
+  }
+
+  function cycleThemeMode() {
+    const order = ['system', 'light', 'dark'];
+    const cur = normalizeThemeMode(config.themeMode);
+    const next = order[(order.indexOf(cur) + 1) % order.length];
+    config.themeMode = next;
+    const eff = applyTheme(next, true);
+    saveConfig();
+    const label = next === 'light'
+      ? '外觀主題：淺色模式'
+      : next === 'dark'
+        ? '外觀主題：深色模式'
+        : `外觀主題：跟隨系統（目前${eff === 'light' ? '淺色' : '深色'}）`;
+    showResizeToast(label, 1400);
+  }
+
   // ==================== CLOCK, ANALOG FACES & LUNAR DATE ====================
   const WEEKDAYS_ZH = ['日', '一', '二', '三', '四', '五', '六'];
   let lastDateKeyRendered = '';
 
   function buildAnalogClockSvg(faceId, isNight = false) {
     const face = ANALOG_FACES.some((f) => f.id === faceId) ? faceId : 'classic';
-    const uid = `${face}_${isNight ? 'n' : 'd'}`;
+    const lightDial = !isNight && isLightThemeActive();
+    const uid = `${face}_${isNight ? 'n' : (lightDial ? 'l' : 'd')}`;
     let ticks = '';
     let dialExtra = '';
     let hands = '';
     let dialBg = '';
 
     if (face === 'minimal') {
+      const bgFill = lightDial ? '#ffffff' : '#10161f';
+      const strokeRing = lightDial ? 'rgba(15,23,42,0.18)' : 'rgba(148,163,184,0.28)';
+      const tickColor = lightDial ? 'rgba(15,23,42,0.78)' : 'rgba(241,245,249,0.82)';
+      const hrColor = lightDial ? '#0f172a' : '#f1f5f9';
+      const minColor = lightDial ? '#334155' : '#e2e8f0';
+      const secColor = lightDial ? '#dc2626' : '#f87171';
       dialBg = `
-        <circle cx="60" cy="60" r="57" fill="#10161f" stroke="rgba(148,163,184,0.28)" stroke-width="1.6"/>`;
+        <circle cx="60" cy="60" r="57" fill="${bgFill}" stroke="${strokeRing}" stroke-width="1.6"/>`;
       [0, 90, 180, 270].forEach((deg) => {
-        ticks += `<line x1="60" y1="10" x2="60" y2="19" stroke="rgba(241,245,249,0.82)" stroke-width="2.4" stroke-linecap="round" transform="rotate(${deg} 60 60)"/>`;
+        ticks += `<line x1="60" y1="10" x2="60" y2="19" stroke="${tickColor}" stroke-width="2.4" stroke-linecap="round" transform="rotate(${deg} 60 60)"/>`;
       });
       hands = `
-        <g data-hand="hour"><line x1="60" y1="60" x2="60" y2="30" stroke="#f1f5f9" stroke-width="4" stroke-linecap="round"/></g>
-        <g data-hand="min"><line x1="60" y1="60" x2="60" y2="18" stroke="#e2e8f0" stroke-width="2.6" stroke-linecap="round"/></g>
-        <g data-hand="sec"><line x1="60" y1="72" x2="60" y2="13" stroke="#f87171" stroke-width="1.5" stroke-linecap="round"/></g>
-        <circle cx="60" cy="60" r="3.4" fill="#f87171"/>
-        <circle cx="60" cy="60" r="1.4" fill="#10161f"/>`;
+        <g data-hand="hour"><line x1="60" y1="60" x2="60" y2="30" stroke="${hrColor}" stroke-width="4" stroke-linecap="round"/></g>
+        <g data-hand="min"><line x1="60" y1="60" x2="60" y2="18" stroke="${minColor}" stroke-width="2.6" stroke-linecap="round"/></g>
+        <g data-hand="sec"><line x1="60" y1="72" x2="60" y2="13" stroke="${secColor}" stroke-width="1.5" stroke-linecap="round"/></g>
+        <circle cx="60" cy="60" r="3.4" fill="${secColor}"/>
+        <circle cx="60" cy="60" r="1.4" fill="${bgFill}"/>`;
     } else if (face === 'railway') {
+      const bgFill = lightDial ? '#ffffff' : '#0d1117';
+      const bezelStroke = lightDial ? '#334155' : '#94a3b8';
+      const innerRing = lightDial ? 'rgba(15,23,42,0.12)' : 'rgba(255,255,255,0.12)';
+      const majTick = lightDial ? '#0f172a' : '#f8fafc';
+      const minTick = lightDial ? 'rgba(15,23,42,0.58)' : 'rgba(226,232,240,0.68)';
+      const handColor = lightDial ? '#0f172a' : '#f8fafc';
       dialBg = `
-        <circle cx="60" cy="60" r="57" fill="#0d1117" stroke="#94a3b8" stroke-width="3.2"/>
-        <circle cx="60" cy="60" r="53.5" fill="none" stroke="rgba(255,255,255,0.12)" stroke-width="0.8"/>`;
+        <circle cx="60" cy="60" r="57" fill="${bgFill}" stroke="${bezelStroke}" stroke-width="3.2"/>
+        <circle cx="60" cy="60" r="53.5" fill="none" stroke="${innerRing}" stroke-width="0.8"/>`;
       for (let i = 0; i < 60; i++) {
         const deg = i * 6;
         if (i % 5 === 0) {
-          ticks += `<rect x="57.7" y="9" width="4.6" height="12.5" rx="0.8" fill="#f8fafc" transform="rotate(${deg} 60 60)"/>`;
+          ticks += `<rect x="57.7" y="9" width="4.6" height="12.5" rx="0.8" fill="${majTick}" transform="rotate(${deg} 60 60)"/>`;
         } else {
-          ticks += `<rect x="59.2" y="9" width="1.6" height="4.8" fill="rgba(226,232,240,0.68)" transform="rotate(${deg} 60 60)"/>`;
+          ticks += `<rect x="59.2" y="9" width="1.6" height="4.8" fill="${minTick}" transform="rotate(${deg} 60 60)"/>`;
         }
       }
       hands = `
-        <g data-hand="hour"><rect x="56.8" y="29" width="6.4" height="39" rx="1" fill="#f8fafc"/></g>
-        <g data-hand="min"><rect x="57.6" y="15" width="4.8" height="53" rx="1" fill="#f8fafc"/></g>
+        <g data-hand="hour"><rect x="56.8" y="29" width="6.4" height="39" rx="1" fill="${handColor}"/></g>
+        <g data-hand="min"><rect x="57.6" y="15" width="4.8" height="53" rx="1" fill="${handColor}"/></g>
         <g data-hand="sec">
           <line x1="60" y1="75" x2="60" y2="23" stroke="#ef4444" stroke-width="1.8"/>
           <circle cx="60" cy="24" r="4.8" fill="#ef4444"/>
@@ -346,8 +457,8 @@
         <circle cx="60" cy="60" r="2.6" fill="#ef4444"/>`;
     } else if (face === 'pilot') {
       dialBg = `
-        <circle cx="60" cy="60" r="57" fill="#0a1015" stroke="rgba(134,239,172,0.42)" stroke-width="2.2"/>
-        <circle cx="60" cy="60" r="53" fill="none" stroke="rgba(134,239,172,0.14)" stroke-width="1"/>`;
+        <circle cx="60" cy="60" r="57" fill="#0a1015" stroke="rgba(134,239,172,0.48)" stroke-width="2.2"/>
+        <circle cx="60" cy="60" r="53" fill="none" stroke="rgba(134,239,172,0.16)" stroke-width="1"/>`;
       for (let i = 0; i < 60; i++) {
         const deg = i * 6;
         if (i === 0) continue;
@@ -375,59 +486,100 @@
         <circle cx="60" cy="60" r="3.4" fill="#0f172a" stroke="#86efac" stroke-width="1.5"/>`;
     } else {
       // classic
+      const stop0 = lightDial ? '#fffef9' : '#1d2d44';
+      const stop1 = lightDial ? '#eef2f6' : '#0c1420';
+      const bezel = lightDial ? '#c27803' : '#d49b3b';
+      const tick12 = lightDial ? '#b45309' : '#fcd34d';
+      const tickNorm = lightDial ? '#334155' : '#e2e8f0';
+      const dateBg = lightDial ? '#ffffff' : '#0f172a';
+      const dateTxt = lightDial ? '#0f172a' : '#f8fafc';
+      const hrFill = lightDial ? '#0f172a' : '#f1f5f9';
+      const minFill = lightDial ? '#334155' : '#e2e8f0';
+      const secStroke = lightDial ? '#d97706' : '#f5b041';
       dialBg = `
         <defs>
           <radialGradient id="cg_${uid}" cx="50%" cy="35%" r="65%">
-            <stop offset="0%" stop-color="#1d2d44"/>
-            <stop offset="100%" stop-color="#0c1420"/>
+            <stop offset="0%" stop-color="${stop0}"/>
+            <stop offset="100%" stop-color="${stop1}"/>
           </radialGradient>
         </defs>
-        <circle cx="60" cy="60" r="57" fill="url(#cg_${uid})" stroke="#d49b3b" stroke-width="2.6"/>
-        <circle cx="60" cy="60" r="52.5" fill="none" stroke="rgba(245,176,65,0.28)" stroke-width="0.9"/>`;
+        <circle cx="60" cy="60" r="57" fill="url(#cg_${uid})" stroke="${bezel}" stroke-width="2.6"/>
+        <circle cx="60" cy="60" r="52.5" fill="none" stroke="rgba(217,119,6,0.32)" stroke-width="0.9"/>`;
       for (let i = 0; i < 12; i++) {
         const deg = i * 30;
         if (i === 0) {
-          ticks += `<rect x="56.8" y="10" width="2.4" height="10" rx="0.8" fill="#fcd34d"/><rect x="60.8" y="10" width="2.4" height="10" rx="0.8" fill="#fcd34d"/>`;
+          ticks += `<rect x="56.8" y="10" width="2.4" height="10" rx="0.8" fill="${tick12}"/><rect x="60.8" y="10" width="2.4" height="10" rx="0.8" fill="${tick12}"/>`;
         } else if (i === 3) {
           continue; // date window
         } else {
-          ticks += `<rect x="58.7" y="10.5" width="2.6" height="8.5" rx="0.8" fill="#e2e8f0" transform="rotate(${deg} 60 60)"/>`;
+          ticks += `<rect x="58.7" y="10.5" width="2.6" height="8.5" rx="0.8" fill="${tickNorm}" transform="rotate(${deg} 60 60)"/>`;
         }
       }
       dialExtra = `
-        <rect x="86" y="53" width="16" height="14" rx="2" fill="#0f172a" stroke="rgba(245,176,65,0.5)" stroke-width="1"/>
-        <text data-date-day="1" x="94" y="63.5" text-anchor="middle" font-size="9.5" font-weight="700" fill="#f8fafc">--</text>`;
+        <rect x="86" y="53" width="16" height="14" rx="2" fill="${dateBg}" stroke="rgba(217,119,6,0.52)" stroke-width="1"/>
+        <text data-date-day="1" x="94" y="63.5" text-anchor="middle" font-size="9.5" font-weight="700" fill="${dateTxt}">--</text>`;
       hands = `
-        <g data-hand="hour"><polygon points="60,26 56.5,58 60,65 63.5,58" fill="#f1f5f9"/></g>
-        <g data-hand="min"><polygon points="60,14 57.4,58 60,66 62.6,58" fill="#e2e8f0"/></g>
+        <g data-hand="hour"><polygon points="60,26 56.5,58 60,65 63.5,58" fill="${hrFill}"/></g>
+        <g data-hand="min"><polygon points="60,14 57.4,58 60,66 62.6,58" fill="${minFill}"/></g>
         <g data-hand="sec">
-          <line x1="60" y1="76" x2="60" y2="12" stroke="#f5b041" stroke-width="1.5" stroke-linecap="round"/>
-          <circle cx="60" cy="70" r="2.2" fill="#f5b041"/>
+          <line x1="60" y1="76" x2="60" y2="12" stroke="${secStroke}" stroke-width="1.5" stroke-linecap="round"/>
+          <circle cx="60" cy="70" r="2.2" fill="${secStroke}"/>
         </g>
-        <circle cx="60" cy="60" r="3.4" fill="#d49b3b"/>
-        <circle cx="60" cy="60" r="1.4" fill="#0c1420"/>`;
+        <circle cx="60" cy="60" r="3.4" fill="${bezel}"/>
+        <circle cx="60" cy="60" r="1.4" fill="${stop1}"/>`;
     }
 
     return `<svg viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg">${dialBg}${ticks}${dialExtra}${hands}</svg>`;
   }
 
+  function invalidateAnalogHandCache(mountEl) {
+    if (!mountEl) return;
+    mountEl._handCache = null;
+    mountEl._lastDateDay = -1;
+  }
+
   function updateAnalogHands(mountEl, now) {
     if (!mountEl || typeof mountEl.querySelector !== 'function') return;
-    const h = now.getHours() % 12;
-    const m = now.getMinutes();
-    const s = now.getSeconds();
-    const hourDeg = h * 30 + m * 0.5;
-    const minDeg = m * 6 + s * 0.1;
-    const secDeg = s * 6;
+    let cache = mountEl._handCache;
+    if (!cache) {
+      cache = {
+        hEl: mountEl.querySelector('[data-hand="hour"]'),
+        mEl: mountEl.querySelector('[data-hand="min"]'),
+        sEl: mountEl.querySelector('[data-hand="sec"]'),
+        dEl: mountEl.querySelector('[data-date-day]')
+      };
+      if (cache.hEl || cache.mEl || cache.sEl) {
+        mountEl._handCache = cache;
+      }
+    }
+    const ms = typeof now.getMilliseconds === 'function' ? now.getMilliseconds() : 0;
+    const secFloat = now.getSeconds() + ms / 1000;
+    const minFloat = now.getMinutes() + secFloat / 60;
+    const hourFloat = (now.getHours() % 12) + minFloat / 60;
+    const hourDeg = (hourFloat * 30).toFixed(2);
+    const minDeg = (minFloat * 6).toFixed(2);
+    const secDeg = (secFloat * 6).toFixed(2);
 
-    const hEl = mountEl.querySelector('[data-hand="hour"]');
-    const mEl = mountEl.querySelector('[data-hand="min"]');
-    const sEl = mountEl.querySelector('[data-hand="sec"]');
-    const dEl = mountEl.querySelector('[data-date-day]');
-    if (hEl && typeof hEl.setAttribute === 'function') hEl.setAttribute('transform', `rotate(${hourDeg} 60 60)`);
-    if (mEl && typeof mEl.setAttribute === 'function') mEl.setAttribute('transform', `rotate(${minDeg} 60 60)`);
-    if (sEl && typeof sEl.setAttribute === 'function') sEl.setAttribute('transform', `rotate(${secDeg} 60 60)`);
-    if (dEl) dEl.textContent = String(now.getDate());
+    if (cache.hEl && typeof cache.hEl.setAttribute === 'function') cache.hEl.setAttribute('transform', `rotate(${hourDeg} 60 60)`);
+    if (cache.mEl && typeof cache.mEl.setAttribute === 'function') cache.mEl.setAttribute('transform', `rotate(${minDeg} 60 60)`);
+    if (cache.sEl && typeof cache.sEl.setAttribute === 'function') cache.sEl.setAttribute('transform', `rotate(${secDeg} 60 60)`);
+    if (cache.dEl) {
+      const dayNum = now.getDate();
+      if (mountEl._lastDateDay !== dayNum) {
+        mountEl._lastDateDay = dayNum;
+        cache.dEl.textContent = String(dayNum);
+      }
+    }
+  }
+
+  function tickAnalogSweep() {
+    if (config.clockMode !== 'analog') return;
+    const now = new Date();
+    if (!state.nightActive) {
+      updateAnalogHands($('clockAnalogMount'), now);
+    } else {
+      updateAnalogHands($('nightAnalogMount'), now);
+    }
   }
 
   function syncClockScaleButtons(scaleVal) {
@@ -451,11 +603,11 @@
   }
 
   function fitClockCardHeight() {
-    const card = $('clockWeatherCard');
-    if (!card || card.scrollHeight <= card.clientHeight + 2 || config.layout.leftTopPct >= 54) return;
+    const card = $('clockCard');
+    if (!card || card.scrollHeight <= card.clientHeight + 2 || config.layout.leftClockPct >= 42) return;
     let tries = 0;
-    while (card.scrollHeight > card.clientHeight + 2 && config.layout.leftTopPct < 54 && tries < 10) {
-      config.layout.leftTopPct = Math.min(54, Math.round((config.layout.leftTopPct + 1) * 10) / 10);
+    while (card.scrollHeight > card.clientHeight + 2 && config.layout.leftClockPct < 42 && tries < 10) {
+      config.layout.leftClockPct = Math.min(42, Math.round((config.layout.leftClockPct + 1.5) * 10) / 10);
       applyLayout();
       tries++;
     }
@@ -500,6 +652,7 @@
 
     const mainMount = $('clockAnalogMount');
     if (mainMount) {
+      invalidateAnalogHandCache(mainMount);
       mainMount.innerHTML = isAnalog ? buildAnalogClockSvg(config.analogFace, false) : '';
     }
 
@@ -508,6 +661,7 @@
     if (nightWrap) nightWrap.classList.toggle('has-analog', isAnalog);
     if (nightMount) {
       nightMount.classList.toggle('hidden', !isAnalog);
+      invalidateAnalogHandCache(nightMount);
       if (isAnalog) {
         nightMount.innerHTML = buildAnalogClockSvg(config.analogFace, true);
       } else {
@@ -515,6 +669,7 @@
       }
     }
 
+    syncClockCardMetrics();
     tickClock();
   }
 
@@ -3565,6 +3720,7 @@
   let pendingChannels = [];
   let pendingBusWatches = [];
   let editingYtIdx = -1;
+  let pendingThemeMode = normalizeThemeMode(config.themeMode);
   let pendingClockMode = config.clockMode;
   let pendingDigitalFace = config.digitalFace;
   let pendingAnalogFace = config.analogFace;
@@ -3920,10 +4076,12 @@
     if ($('inputYtChSource')) $('inputYtChSource').value = '';
     renderYtSettingsList();
 
+    pendingThemeMode = normalizeThemeMode(config.themeMode);
     pendingClockMode = config.clockMode;
     pendingDigitalFace = config.digitalFace;
     pendingAnalogFace = config.analogFace;
     pendingClockScale = normalizeClockScale(config.clockScale);
+    syncThemeSettingsUI();
     renderClockFacePicker();
     syncClockScaleSettingsUI();
 
@@ -3933,6 +4091,27 @@
 
     switchSettingsTab(initialTab);
     $('settingsModal').classList.remove('hidden');
+  }
+
+  function syncThemeSettingsUI() {
+    const mode = normalizeThemeMode(pendingThemeMode);
+    const group = $('themeModeGroup');
+    if (group && typeof group.querySelectorAll === 'function') {
+      group.querySelectorAll('[data-theme-mode]').forEach((btn) => {
+        btn.classList.toggle('active', btn.dataset.themeMode === mode);
+      });
+    }
+    const hint = $('themeModeHint');
+    if (hint) {
+      if (mode === 'light') {
+        hint.textContent = '固定為清爽淺色白天主題（夜間微光待機仍維持深色護眼）。';
+      } else if (mode === 'dark') {
+        hint.textContent = '固定為低對比深色護眼主題。';
+      } else {
+        const eff = resolveEffectiveTheme('system');
+        hint.textContent = `跟隨 iPadOS 系統深淺色設定自動切換（目前偵測為${eff === 'light' ? '淺色' : '深色'}；夜間待機固定深色）。`;
+      }
+    }
   }
 
   function syncClockScaleSettingsUI() {
@@ -3953,9 +4132,10 @@
 
   function closeSettingsModal() {
     $('settingsModal').classList.add('hidden');
-    // 取消設定時還原實際已儲存的時鐘大小預覽
+    // 取消設定時還原實際已儲存的時鐘大小與外觀主題預覽
     applyClockScaleVar(config.clockScale);
     syncClockScaleButtons(config.clockScale);
+    applyTheme(config.themeMode, true);
   }
 
   function switchSettingsTab(tabName) {
@@ -4263,6 +4443,7 @@
     }
     state.busActiveWatchFilter = 'all';
     state.busActiveStopId = '';
+    config.themeMode = normalizeThemeMode(pendingThemeMode);
     config.clockMode = pendingClockMode === 'analog' ? 'analog' : 'digital';
     config.digitalFace = DIGITAL_FACES.some((f) => f.id === pendingDigitalFace) ? pendingDigitalFace : 'modern';
     config.analogFace = ANALOG_FACES.some((f) => f.id === pendingAnalogFace) ? pendingAnalogFace : 'classic';
@@ -4291,6 +4472,7 @@
     $('btnPhotoShuffle').textContent = config.photoOrder === 'shuffle' ? '🔀 隨機' : '➡️ 依序';
 
     if (state.currentChannelIdx >= config.ytChannels.length) state.currentChannelIdx = 0;
+    applyTheme(config.themeMode, false);
     applyClockAppearance();
     fitClockCardHeight();
     renderChannelBar();
@@ -4319,11 +4501,54 @@
     }
   }
 
+  function syncClockCardMetrics() {
+    const clockCard = $('clockCard');
+    if (clockCard && typeof clockCard.getBoundingClientRect === 'function') {
+      const rect = clockCard.getBoundingClientRect();
+      if (rect && rect.height > 0 && rect.width > 0) {
+        const isTall = rect.height >= 235;
+        const isShort = rect.height < 162;
+        clockCard.classList.toggle('is-tall', isTall);
+        clockCard.classList.toggle('is-short', isShort);
+
+        const availH = Math.max(72, rect.height - 48);
+        const availW = Math.max(200, rect.width - 26);
+        const sc = normalizeClockScale(config.clockScale);
+
+        if (clockCard.style && typeof clockCard.style.setProperty === 'function') {
+          if (isTall) {
+            const dialPx = Math.round(Math.min(availH - 96, availW - 36, Math.max(146, availH * 0.60) * Math.min(1.2, sc)));
+            const boost = clampNumber(Math.min(availH / 185, availW / 310), 1.0, 1.35, 1.0);
+            clockCard.style.setProperty('--clock-dial-px', `${Math.max(120, dialPx)}px`);
+            clockCard.style.setProperty('--clock-box-boost', String(boost));
+          } else if (isShort) {
+            const dialPx = Math.round(Math.min(availH - 6, availW * 0.36));
+            const hmFit = Math.round(Math.max(34, Math.min(64, availH * 0.56)));
+            clockCard.style.setProperty('--clock-dial-px', `${Math.max(68, dialPx)}px`);
+            clockCard.style.setProperty('--clock-hm-fit-px', `${hmFit}px`);
+            clockCard.style.setProperty('--clock-box-boost', '1');
+          } else {
+            clockCard.style.setProperty('--clock-box-boost', '1');
+          }
+        }
+      }
+    }
+
+    const weatherCard = $('weatherCard');
+    if (weatherCard && typeof weatherCard.getBoundingClientRect === 'function') {
+      const wRect = weatherCard.getBoundingClientRect();
+      if (wRect && wRect.height > 0) {
+        weatherCard.classList.toggle('is-compact-h', wRect.height < 158);
+      }
+    }
+  }
+
   function applyLayout() {
     config.layout = normalizeLayout(config.layout);
     const rootStyle = document.documentElement.style;
     rootStyle.setProperty('--col-left-pct', String(config.layout.colLeftPct));
-    rootStyle.setProperty('--left-top-pct', String(config.layout.leftTopPct));
+    rootStyle.setProperty('--left-clock-pct', String(config.layout.leftClockPct));
+    rootStyle.setProperty('--left-weather-pct', String(config.layout.leftWeatherPct));
     rootStyle.setProperty('--right-top-pct', String(config.layout.rightTopPct));
 
     const colInfo = $('colInfo');
@@ -4334,6 +4559,7 @@
     if (colMedia) {
       colMedia.classList.toggle('is-compact', colMedia.getBoundingClientRect().width < 540);
     }
+    syncClockCardMetrics();
   }
 
   function bindSplitter(id, configKey, axis, containerEl, labelFn) {
@@ -4419,6 +4645,112 @@
     handle.addEventListener('pointercancel', finishDrag);
   }
 
+  function bindLeftRowSplitter(id, whichBoundary) {
+    const handle = $(id);
+    const containerEl = $('colInfo');
+    if (!handle || !containerEl) return;
+
+    let dragging = false;
+    let activePointerId = null;
+    let lastTapTime = 0;
+
+    const formatLeftLabel = () => {
+      const c = Math.round(config.layout.leftClockPct);
+      const w = Math.round(config.layout.leftWeatherPct);
+      const cal = Math.max(0, 100 - c - w);
+      return `時鐘 ${c}% ｜ 天氣 ${w}% ｜ 日曆 ${cal}%`;
+    };
+
+    const resetLeftRows = () => {
+      config.layout.leftClockPct = DEFAULT_LAYOUT.leftClockPct;
+      config.layout.leftWeatherPct = DEFAULT_LAYOUT.leftWeatherPct;
+      applyLayout();
+      saveConfig();
+      showResizeToast('已恢復左欄預設比例', 1100);
+    };
+
+    const applyBoundaryFromClientY = (clientY) => {
+      const rect = containerEl.getBoundingClientRect();
+      const splitterSize = 12;
+      const usable = Math.max(120, rect.height - splitterSize * 2);
+      if (whichBoundary === 'clock') {
+        const rawClock = ((clientY - rect.top - splitterSize / 2) / usable) * 100;
+        const nextClock = clampNumber(rawClock, 16, 58, config.layout.leftClockPct);
+        let nextWeather = config.layout.leftWeatherPct;
+        if (nextClock + nextWeather > 74) {
+          nextWeather = clampNumber(74 - nextClock, 16, 48, 16);
+        }
+        config.layout.leftClockPct = nextClock;
+        config.layout.leftWeatherPct = nextWeather;
+      } else {
+        const rawY2 = ((clientY - rect.top - splitterSize * 1.5) / usable) * 100;
+        const clampedY2 = clampNumber(rawY2, 32, 74, config.layout.leftClockPct + config.layout.leftWeatherPct);
+        let nextClock = config.layout.leftClockPct;
+        let nextWeather = clampedY2 - nextClock;
+        if (nextWeather < 16) {
+          nextWeather = 16;
+          nextClock = clampNumber(clampedY2 - nextWeather, 16, 58, nextClock);
+        } else if (nextWeather > 48) {
+          nextWeather = 48;
+        }
+        config.layout.leftClockPct = nextClock;
+        config.layout.leftWeatherPct = nextWeather;
+      }
+      applyLayout();
+    };
+
+    handle.addEventListener('dblclick', (e) => {
+      e.preventDefault();
+      resetLeftRows();
+    });
+
+    handle.addEventListener('pointerdown', (e) => {
+      if (e.button !== undefined && e.button !== 0 && e.pointerType === 'mouse') return;
+      if (e.pointerType === 'touch') {
+        const now = Date.now();
+        if (now - lastTapTime < 320) {
+          lastTapTime = 0;
+          e.preventDefault();
+          resetLeftRows();
+          return;
+        }
+        lastTapTime = now;
+      }
+      e.preventDefault();
+      dragging = true;
+      activePointerId = e.pointerId;
+      handle.classList.add('dragging');
+      document.body.classList.add('is-resizing', 'is-resizing-h');
+      try {
+        handle.setPointerCapture(e.pointerId);
+      } catch {}
+      showResizeToast(formatLeftLabel());
+    });
+
+    handle.addEventListener('pointermove', (e) => {
+      if (!dragging || e.pointerId !== activePointerId) return;
+      e.preventDefault();
+      applyBoundaryFromClientY(e.clientY);
+      showResizeToast(formatLeftLabel());
+    });
+
+    const finishDrag = (e) => {
+      if (!dragging || (activePointerId !== null && e.pointerId !== activePointerId)) return;
+      dragging = false;
+      activePointerId = null;
+      handle.classList.remove('dragging');
+      document.body.classList.remove('is-resizing', 'is-resizing-h');
+      try {
+        handle.releasePointerCapture(e.pointerId);
+      } catch {}
+      saveConfig();
+      showResizeToast(formatLeftLabel(), 550);
+    };
+
+    handle.addEventListener('pointerup', finishDrag);
+    handle.addEventListener('pointercancel', finishDrag);
+  }
+
   function initResizers() {
     bindSplitter(
       'splitCols',
@@ -4430,16 +4762,8 @@
         return `左欄 ${l}% ｜ 右欄 ${100 - l}%`;
       }
     );
-    bindSplitter(
-      'splitLeftRows',
-      'leftTopPct',
-      'h',
-      $('colInfo'),
-      (pct) => {
-        const t = Math.round(pct);
-        return `時鐘天氣 ${t}% ｜ 日曆 ${100 - t}%`;
-      }
-    );
+    bindLeftRowSplitter('splitLeftClock', 'clock');
+    bindLeftRowSplitter('splitLeftWeather', 'weather');
     bindSplitter(
       'splitRightRows',
       'rightTopPct',
@@ -4831,6 +5155,7 @@
       applyClockAppearance();
       showResizeToast(`類比錶面：${next.name}`, 1300);
     };
+    if ($('btnToggleTheme')) $('btnToggleTheme').addEventListener('click', cycleThemeMode);
     if ($('btnToggleClockMode')) $('btnToggleClockMode').addEventListener('click', toggleClockMode);
     if ($('btnCycleDigitalFace')) $('btnCycleDigitalFace').addEventListener('click', cycleDigitalFace);
     if ($('clockDigits')) $('clockDigits').addEventListener('click', cycleDigitalFace);
@@ -4840,6 +5165,17 @@
     if ($('btnClockLarger')) $('btnClockLarger').addEventListener('click', () => adjustClockScale(0.1));
     if ($('btnClockSmallerAnalog')) $('btnClockSmallerAnalog').addEventListener('click', () => adjustClockScale(-0.1));
     if ($('btnClockLargerAnalog')) $('btnClockLargerAnalog').addEventListener('click', () => adjustClockScale(0.1));
+
+    // Settings theme mode live preview selector
+    if ($('themeModeGroup')) {
+      $('themeModeGroup').addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-theme-mode]');
+        if (!btn) return;
+        pendingThemeMode = normalizeThemeMode(btn.dataset.themeMode);
+        syncThemeSettingsUI();
+        applyTheme(pendingThemeMode, true);
+      });
+    }
 
     // Settings clock mode picker buttons
     if ($('btnSetClockDigital')) {
@@ -5025,6 +5361,8 @@
   const activeIntervals = [];
   let frameRafId = 0;
   let frameLoopFn = null;
+  let systemThemeMq = null;
+  let systemThemeHandler = null;
 
   function cleanupResources() {
     initialized = false;
@@ -5041,6 +5379,17 @@
     while (activeIntervals.length) {
       clearInterval(activeIntervals.pop());
     }
+    if (systemThemeMq && systemThemeHandler) {
+      try {
+        if (typeof systemThemeMq.removeEventListener === 'function') {
+          systemThemeMq.removeEventListener('change', systemThemeHandler);
+        } else if (typeof systemThemeMq.removeListener === 'function') {
+          systemThemeMq.removeListener(systemThemeHandler);
+        }
+      } catch {}
+      systemThemeMq = null;
+      systemThemeHandler = null;
+    }
     if (wakeLockSentinel && typeof wakeLockSentinel.release === 'function') {
       try { wakeLockSentinel.release(); } catch {}
       wakeLockSentinel = null;
@@ -5050,7 +5399,24 @@
   function init() {
     if (initialized) return;
     initialized = true;
-    // Sync initial photo control labels
+    // Sync initial theme & photo control labels
+    applyTheme(config.themeMode, false);
+    if (window.matchMedia) {
+      try {
+        systemThemeMq = window.matchMedia('(prefers-color-scheme: light)');
+        systemThemeHandler = () => {
+          if (normalizeThemeMode(config.themeMode) === 'system') {
+            applyTheme('system', true);
+            syncThemeSettingsUI();
+          }
+        };
+        if (systemThemeMq && typeof systemThemeMq.addEventListener === 'function') {
+          systemThemeMq.addEventListener('change', systemThemeHandler);
+        } else if (systemThemeMq && typeof systemThemeMq.addListener === 'function') {
+          systemThemeMq.addListener(systemThemeHandler);
+        }
+      } catch {}
+    }
     $('photoIntervalLabel').textContent = `${config.photoInterval}秒`;
     $('btnPhotoShuffle').classList.toggle('active', config.photoOrder === 'shuffle');
     $('btnPhotoShuffle').textContent = config.photoOrder === 'shuffle' ? '🔀 隨機' : '➡️ 依序';
@@ -5075,7 +5441,7 @@
     // 1-second clock heartbeat
     activeIntervals.push(setInterval(tickClock, 500));
 
-    // 進度條改用單一 requestAnimationFrame 迴圈逐幀更新（含例外隔離，單次錯誤絕不會終止輪播）
+    // 進度條與類比時鐘連續平滑指針共用單一 requestAnimationFrame 迴圈（含例外隔離，單次錯誤絕不會終止輪播）
     const nowMs = () => (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now());
     let lastFrame = nowMs();
     state.lastFrameWallMs = Date.now();
@@ -5086,6 +5452,7 @@
       state.lastFrameWallMs = Date.now();
       try {
         if (!document.hidden) {
+          try { tickAnalogSweep(); } catch (err) { console.warn('analog sweep error:', err); }
           try { tickNewsRotate(dt); } catch (err) { console.warn('news tick error:', err); }
           try { tickPhotoSlideshow(dt); } catch (err) { console.warn('photo tick error:', err); }
         }

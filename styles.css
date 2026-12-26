@@ -35,8 +35,10 @@
 
   /* 動態區塊比例（可拖曳調整並儲存於 localStorage） */
   --col-left-pct: 34;
-  --left-top-pct: 45;
+  --left-clock-pct: 25;
+  --left-weather-pct: 22;
   --clock-scale: 1.15;
+  --clock-box-boost: 1;
   --right-top-pct: 70;
   --splitter-size: 12px;
 }
@@ -91,7 +93,9 @@ html, body {
 
 .col-info {
   grid-template-rows:
-    calc((100% - var(--splitter-size)) * var(--left-top-pct) / 100)
+    calc((100% - var(--splitter-size) * 2) * var(--left-clock-pct) / 100)
+    var(--splitter-size)
+    calc((100% - var(--splitter-size) * 2) * var(--left-weather-pct) / 100)
     var(--splitter-size)
     minmax(0, 1fr);
 }
@@ -1199,25 +1203,37 @@ body.is-resizing-h {
   color: var(--text-muted);
 }
 
-/* ==================== LEFT TOP: CLOCK + WEATHER ==================== */
-.clock-weather-card {
+/* ==================== LEFT TOP: INDEPENDENT CLOCK & WEATHER CARDS ==================== */
+.clock-card {
   height: 100%;
   min-height: 0;
   overflow-x: hidden;
   overflow-y: auto;
   scrollbar-width: none;
-  padding: 10px 12px 9px;
+  padding: 9px 12px 9px;
 }
 
-.clock-weather-card::-webkit-scrollbar {
+.clock-card::-webkit-scrollbar,
+.weather-card::-webkit-scrollbar {
   display: none;
+}
+
+.weather-card {
+  height: 100%;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-width: none;
+  padding: 9px 12px;
+  justify-content: center;
 }
 
 .clock-top-bar {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: 1px;
+  gap: 6px;
+  margin-bottom: 4px;
   flex-shrink: 0;
 }
 
@@ -1225,9 +1241,13 @@ body.is-resizing-h {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  min-width: 0;
   font-size: 11px;
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .sync-dot {
@@ -1235,6 +1255,7 @@ body.is-resizing-h {
   height: 7px;
   border-radius: 50%;
   background: var(--accent-green);
+  flex-shrink: 0;
 }
 
 .sync-dot.syncing {
@@ -1253,17 +1274,18 @@ body.is-resizing-h {
 
 .utility-btns {
   display: flex;
-  gap: 6px;
+  gap: 5px;
+  flex-shrink: 0;
 }
 
 .util-btn {
-  width: 28px;
-  height: 26px;
+  width: 27px;
+  height: 25px;
   border-radius: var(--radius-sm);
   border: 1px solid var(--border-subtle);
   background: var(--bg-elevated);
   color: var(--text-secondary);
-  font-size: 13.5px;
+  font-size: 13px;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
@@ -1278,11 +1300,13 @@ body.is-resizing-h {
 
 .clock-block {
   width: 100%;
+  flex: 1;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
+  justify-content: center;
   padding: 0 2px;
-  flex-shrink: 0;
 }
 
 .clock-digital-view {
@@ -4014,3 +4038,459 @@ body.is-resizing-h {
   color: #fcd34d;
   font-weight: 600;
 }
+
+/* ==================== v2.12: INDEPENDENT CLOCK CARD RESPONSIVE ADAPTATION ==================== */
+.clock-card.is-tall .clock-digital-view {
+  align-items: center;
+  text-align: center;
+  gap: 8px;
+}
+
+.clock-card.is-tall .clock-digits-row {
+  justify-content: center;
+}
+
+.clock-card.is-tall .clock-hm {
+  font-size: clamp(48px, calc(70px * var(--clock-scale, 1.15) * var(--clock-box-boost, 1)), 124px);
+}
+
+.clock-card.is-tall .clock-digits.face-flip .clock-hm {
+  font-size: clamp(40px, calc(52px * var(--clock-scale, 1.15) * var(--clock-box-boost, 1)), 92px);
+}
+
+.clock-card.is-tall .clock-digits.face-led .clock-hm {
+  font-size: clamp(42px, calc(54px * var(--clock-scale, 1.15) * var(--clock-box-boost, 1)), 96px);
+}
+
+.clock-card.is-tall .clock-sec {
+  font-size: clamp(20px, calc(26px * var(--clock-scale, 1.15) * var(--clock-box-boost, 1)), 44px);
+}
+
+.clock-card.is-tall .clock-date-bar {
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
+.clock-card.is-tall .clock-analog-view {
+  flex-direction: column;
+  justify-content: center;
+  gap: 10px;
+  min-height: 0;
+}
+
+.clock-card.is-tall .clock-analog-mount {
+  width: clamp(120px, var(--clock-dial-px, 168px), 248px);
+  height: clamp(120px, var(--clock-dial-px, 168px), 248px);
+}
+
+.clock-card.is-tall .clock-analog-meta {
+  align-items: center;
+  text-align: center;
+  width: 100%;
+}
+
+.clock-card.is-tall .clock-analog-top {
+  justify-content: center;
+}
+
+.clock-card.is-tall .clock-quick-controls.analog-quick {
+  justify-content: center;
+}
+
+.clock-card.is-short {
+  padding: 6px 11px 6px;
+}
+
+.clock-card.is-short .clock-top-bar {
+  margin-bottom: 2px;
+}
+
+.clock-card.is-short .clock-hm {
+  font-size: clamp(34px, var(--clock-hm-fit-px, 52px), 68px);
+}
+
+.clock-card.is-short .clock-digits.face-flip .clock-hm {
+  font-size: clamp(28px, var(--clock-hm-fit-px, 44px), 56px);
+}
+
+.clock-card.is-short .clock-digits.face-led .clock-hm {
+  font-size: clamp(30px, var(--clock-hm-fit-px, 46px), 58px);
+}
+
+.clock-card.is-short .clock-analog-view {
+  min-height: 0;
+  gap: 10px;
+}
+
+.clock-card.is-short .clock-analog-mount {
+  width: clamp(68px, var(--clock-dial-px, 86px), 112px);
+  height: clamp(68px, var(--clock-dial-px, 86px), 112px);
+}
+
+.weather-card.is-compact-h {
+  padding: 6px 10px;
+}
+
+.weather-card.is-compact-h .weather-block {
+  gap: 4px;
+}
+
+.weather-card.is-compact-h .forecast-item {
+  padding: 3px 3px;
+  gap: 1px;
+}
+
+.weather-card.is-compact-h .w-temp {
+  font-size: 22px;
+}
+
+.weather-card.is-compact-h .w-icon {
+  font-size: 20px;
+}
+
+/* Settings Theme Mode Toggle */
+.theme-mode-toggle {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.theme-mode-toggle .chip-btn {
+  height: 34px;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.theme-mode-toggle .chip-btn.active {
+  background: var(--accent-amber-soft);
+  border-color: rgba(245, 176, 65, 0.55);
+  color: var(--accent-amber);
+}
+
+/* ==================== v2.12: DAYLIGHT / LIGHT THEME ==================== */
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg-root: #e8eef5;
+  --bg-card: #ffffff;
+  --bg-elevated: #f1f5f9;
+  --bg-elevated-hover: #e2e8f0;
+  --border-subtle: rgba(15, 23, 42, 0.10);
+  --border-strong: rgba(15, 23, 42, 0.22);
+
+  --text-primary: #0f172a;
+  --text-secondary: #475569;
+  --text-muted: #64748b;
+
+  --accent-amber: #c27803;
+  --accent-amber-soft: rgba(217, 119, 6, 0.13);
+  --accent-blue: #2563eb;
+  --accent-blue-soft: rgba(37, 99, 235, 0.12);
+  --accent-coral: #dc2626;
+  --accent-coral-soft: rgba(220, 38, 38, 0.11);
+  --accent-green: #15803d;
+  --accent-green-soft: rgba(22, 163, 74, 0.12);
+  --accent-orange: #ea580c;
+}
+
+:root[data-theme="light"] .card {
+  background: linear-gradient(180deg, #ffffff 0%, #f8fafc 100%);
+  border-color: rgba(15, 23, 42, 0.10);
+  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.07);
+}
+
+:root[data-theme="light"] .splitter-grip {
+  background: rgba(100, 116, 139, 0.34);
+}
+
+:root[data-theme="light"] .splitter:hover .splitter-grip,
+:root[data-theme="light"] .splitter.dragging .splitter-grip {
+  background: var(--accent-amber);
+}
+
+:root[data-theme="light"] .resize-toast {
+  background: rgba(15, 23, 42, 0.90);
+  color: #fbbf24;
+  border-color: rgba(245, 176, 65, 0.55);
+}
+
+:root[data-theme="light"] .mini-pill,
+:root[data-theme="light"] .meta-pill,
+:root[data-theme="light"] .clock-face-chip,
+:root[data-theme="light"] .clock-size-btn,
+:root[data-theme="light"] .loc-pill,
+:root[data-theme="light"] .forecast-item,
+:root[data-theme="light"] .news-item,
+:root[data-theme="light"] .event-item,
+:root[data-theme="light"] .bus-mode-pill,
+:root[data-theme="light"] .bus-stop-chip,
+:root[data-theme="light"] .bus-row,
+:root[data-theme="light"] .bus-watch-row,
+:root[data-theme="light"] .bus-pick-row,
+:root[data-theme="light"] .fav-row,
+:root[data-theme="light"] .yt-editor-box,
+:root[data-theme="light"] .clock-face-card,
+:root[data-theme="light"] .clock-scale-box,
+:root[data-theme="light"] .current-loc2-box,
+:root[data-theme="light"] .info-callout {
+  background: #f1f5f9;
+  border-color: rgba(15, 23, 42, 0.10);
+}
+
+:root[data-theme="light"] .news-item:active,
+:root[data-theme="light"] .event-item.is-family:hover,
+:root[data-theme="light"] .cal-cell:hover {
+  background: #e2e8f0;
+}
+
+:root[data-theme="light"] .mode-switch {
+  background: #e2e8f0;
+  border-color: rgba(15, 23, 42, 0.10);
+}
+
+:root[data-theme="light"] .mode-btn.active {
+  background: #ffffff;
+  color: #0f172a;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.12);
+}
+
+:root[data-theme="light"] .yt-search-input,
+:root[data-theme="light"] .text-input,
+:root[data-theme="light"] .bus-watch-filter {
+  background: #ffffff;
+  color: #0f172a;
+  border-color: rgba(15, 23, 42, 0.16);
+}
+
+:root[data-theme="light"] .yt-search-clear {
+  background: rgba(15, 23, 42, 0.10);
+  color: #475569;
+}
+
+:root[data-theme="light"] .clock-hm,
+:root[data-theme="light"] .w-temp,
+:root[data-theme="light"] .clock-face-preview-dig,
+:root[data-theme="light"] .nm-title {
+  color: #0f172a;
+}
+
+:root[data-theme="light"] .clock-digits.face-flip .clock-hm {
+  background: linear-gradient(180deg, #ffffff 0%, #f1f5f9 49%, #dbe3ee 51%, #f8fafc 100%);
+  border-color: rgba(15, 23, 42, 0.18);
+  color: #0f172a;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 2px 6px rgba(15, 23, 42, 0.12);
+}
+
+:root[data-theme="light"] .clock-digits.face-flip .clock-sec {
+  background: linear-gradient(180deg, #fffbeb 0%, #fef3c7 49%, #fde68a 51%, #fffbeb 100%);
+  border-color: rgba(217, 119, 6, 0.40);
+  color: #b45309;
+}
+
+:root[data-theme="light"] .clock-face-preview-dig.prev-flip {
+  background: linear-gradient(180deg, #ffffff 0%, #f1f5f9 49%, #dbe3ee 51%, #f8fafc 100%);
+  color: #0f172a;
+  border-color: rgba(15, 23, 42, 0.18);
+}
+
+:root[data-theme="light"] .clock-digits.face-led .clock-hm {
+  color: #b45309;
+  text-shadow: 0 1px 0 rgba(217, 119, 6, 0.18);
+}
+
+:root[data-theme="light"] .clock-digits.face-led .clock-sec {
+  color: #d97706;
+  text-shadow: none;
+}
+
+:root[data-theme="light"] .clock-face-preview-dig.prev-led {
+  background: #fef3c7;
+  color: #b45309;
+  border-color: rgba(217, 119, 6, 0.35);
+}
+
+:root[data-theme="light"] .loc-pill.active {
+  background: #ffffff;
+  border-color: rgba(217, 119, 6, 0.55);
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.08);
+}
+
+:root[data-theme="light"] .w-metric-val {
+  color: #1d4ed8;
+}
+
+:root[data-theme="light"] .fc-rain {
+  color: #0284c7;
+}
+
+:root[data-theme="light"] .aqi-badge {
+  color: #15803d;
+}
+
+:root[data-theme="light"] .aqi-badge.mod {
+  color: #b45309;
+}
+
+:root[data-theme="light"] .aqi-badge.bad {
+  color: #b91c1c;
+}
+
+:root[data-theme="light"] .holiday-pill {
+  background: rgba(220, 38, 38, 0.10);
+  border-color: rgba(220, 38, 38, 0.35);
+  color: #b91c1c;
+}
+
+/* Calendar Light Theme */
+:root[data-theme="light"] .cal-weekdays .sun {
+  color: #dc2626;
+}
+
+:root[data-theme="light"] .cal-weekdays .sat {
+  color: #2563eb;
+}
+
+:root[data-theme="light"] .cal-cell.weekend .cal-day-num {
+  color: #334155;
+}
+
+:root[data-theme="light"] .cal-cell.is-holiday .cal-day-num,
+:root[data-theme="light"] .cal-cell.is-holiday .cal-day-sub {
+  color: #dc2626;
+}
+
+:root[data-theme="light"] .cal-cell.today {
+  background: rgba(217, 119, 6, 0.14);
+  border-color: rgba(217, 119, 6, 0.65);
+}
+
+:root[data-theme="light"] .cal-add-btn {
+  background: rgba(217, 119, 6, 0.14);
+  border-color: rgba(217, 119, 6, 0.45);
+  color: #b45309;
+}
+
+:root[data-theme="light"] .cal-add-btn:hover {
+  background: rgba(217, 119, 6, 0.24);
+  color: #92400e;
+}
+
+:root[data-theme="light"] .event-item.is-highlighted .event-title {
+  color: #0f172a;
+}
+
+:root[data-theme="light"] .event-item.is-highlighted.hl-red { background: rgba(239, 68, 68, 0.12); }
+:root[data-theme="light"] .event-item.is-highlighted.hl-orange { background: rgba(249, 115, 22, 0.13); }
+:root[data-theme="light"] .event-item.is-highlighted.hl-yellow { background: rgba(234, 179, 8, 0.16); }
+:root[data-theme="light"] .event-item.is-highlighted.hl-blue { background: rgba(59, 130, 246, 0.12); }
+:root[data-theme="light"] .event-item.is-highlighted.hl-green { background: rgba(34, 197, 94, 0.12); }
+:root[data-theme="light"] .event-item.is-highlighted.hl-purple { background: rgba(168, 85, 247, 0.12); }
+
+:root[data-theme="light"] .event-rem-badge,
+:root[data-theme="light"] .event-detail-rem {
+  color: #b45309;
+  background: rgba(217, 119, 6, 0.14);
+}
+
+:root[data-theme="light"] .color-swatch.active {
+  border-color: #0f172a;
+  box-shadow: 0 0 0 2px rgba(15, 23, 42, 0.2);
+}
+
+/* News & Bus Light Theme */
+:root[data-theme="light"] .news-tab.active,
+:root[data-theme="light"] .bus-stop-chip.active {
+  background: rgba(37, 99, 235, 0.12);
+  border-color: rgba(37, 99, 235, 0.40);
+  color: #1d4ed8;
+}
+
+:root[data-theme="light"] .news-tab.bus-tab.active {
+  background: rgba(22, 163, 74, 0.12);
+  border-color: rgba(22, 163, 74, 0.42);
+  color: #15803d;
+}
+
+:root[data-theme="light"] .rotate-track {
+  background: rgba(15, 23, 42, 0.10);
+}
+
+:root[data-theme="light"] .news-src-badge {
+  background: rgba(37, 99, 235, 0.12);
+  color: #1d4ed8;
+}
+
+:root[data-theme="light"] .news-src-badge.pts {
+  background: rgba(22, 163, 74, 0.12);
+  color: #15803d;
+}
+
+:root[data-theme="light"] .news-src-badge.tech {
+  background: rgba(217, 119, 6, 0.13);
+  color: #b45309;
+}
+
+:root[data-theme="light"] .bus-route-badge {
+  background: #e2e8f0;
+  color: #0f172a;
+}
+
+:root[data-theme="light"] .bus-route-badge.bus-c-green { background: rgba(22, 163, 74, 0.15); color: #15803d; }
+:root[data-theme="light"] .bus-route-badge.bus-c-blue { background: rgba(37, 99, 235, 0.15); color: #1d4ed8; }
+:root[data-theme="light"] .bus-route-badge.bus-c-orange { background: rgba(234, 88, 12, 0.15); color: #c2410c; }
+:root[data-theme="light"] .bus-route-badge.bus-c-red { background: rgba(220, 38, 38, 0.14); color: #b91c1c; }
+:root[data-theme="light"] .bus-route-badge.bus-c-brown { background: rgba(146, 64, 14, 0.15); color: #92400e; }
+:root[data-theme="light"] .bus-route-badge.bus-c-teal { background: rgba(13, 148, 136, 0.15); color: #0f766e; }
+
+:root[data-theme="light"] .bus-eta.eta-soon { color: #b91c1c; }
+:root[data-theme="light"] .bus-eta.eta-near { color: #b45309; }
+:root[data-theme="light"] .bus-eta.eta-normal { color: #1d4ed8; }
+:root[data-theme="light"] .bus-eta.eta-sched { background: #e2e8f0; color: #475569; }
+
+/* Modals & Settings Light Theme */
+:root[data-theme="light"] .modal-backdrop {
+  background: rgba(15, 23, 42, 0.45);
+}
+
+:root[data-theme="light"] .modal-box {
+  background: #ffffff;
+  border-color: rgba(15, 23, 42, 0.14);
+  box-shadow: 0 20px 48px rgba(15, 23, 42, 0.22);
+}
+
+:root[data-theme="light"] .version-badge {
+  background: rgba(15, 23, 42, 0.08);
+  color: #475569;
+}
+
+:root[data-theme="light"] .s-hint code {
+  background: rgba(15, 23, 42, 0.07);
+  color: #0f172a;
+}
+
+:root[data-theme="light"] .info-callout.warn {
+  background: rgba(217, 119, 6, 0.12);
+  color: #92400e;
+}
+
+:root[data-theme="light"] .fav-code {
+  color: #b45309;
+}
+
+:root[data-theme="light"] .danger-pill {
+  color: #b91c1c;
+  border-color: rgba(220, 38, 38, 0.42);
+}
+
+:root[data-theme="light"] .clock-scale-presets .mini-pill.active,
+:root[data-theme="light"] .theme-mode-toggle .chip-btn.active,
+:root[data-theme="light"] .clock-mode-toggle .chip-btn.active {
+  background: var(--accent-amber-soft);
+  border-color: rgba(217, 119, 6, 0.50);
+  color: #b45309;
+}
+
+:root[data-theme="light"] .yt-search-overlay {
+  background: rgba(248, 250, 252, 0.97);
+}
+
