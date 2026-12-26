@@ -886,6 +886,23 @@ body.is-resizing-h {
   object-fit: contain;
   background: transparent;
   pointer-events: none;
+  opacity: 1;
+  transition: opacity 0.22s ease;
+}
+
+.photo-video.is-loading {
+  opacity: 0;
+}
+
+.photo-video.is-preloading {
+  opacity: 0;
+  z-index: 1;
+  width: 4px;
+  height: 4px;
+  left: 0;
+  top: 0;
+  right: auto;
+  bottom: auto;
 }
 
 .photo-tag-group {

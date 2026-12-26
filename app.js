@@ -1204,18 +1204,58 @@
     }
   }
 
-  function isShortClipVideo(videoEl) {
-    if (!videoEl) return false;
-    const dur = videoEl.duration;
-    if (!(dur > 0) || !Number.isFinite(dur)) return false;
+  function getVideoSlotPair(isFullscreen = state.photoFullscreen) {
+    const ids = isFullscreen ? ['fsPhotoVideo', 'fsPhotoVideoPreload'] : ['photoVideo', 'photoVideoPreload'];
+    return ids.map((id) => $(id)).filter(Boolean);
+  }
+
+  function prepareVideoAttributes(v, mutedFlag) {
+    if (!v) return;
+    v.playsInline = true;
+    v.defaultMuted = true;
+    v.muted = !!mutedFlag;
+    if (typeof v.setAttribute === 'function') {
+      v.setAttribute('playsinline', '');
+      v.setAttribute('webkit-playsinline', '');
+      if (mutedFlag) {
+        v.setAttribute('muted', '');
+      } else if (typeof v.removeAttribute === 'function') {
+        v.removeAttribute('muted');
+      }
+    }
+  }
+
+  function setVideoVisualState(v, mode) {
+    if (!v) return;
+    // mode: 'hidden' | 'preloading' | 'loading' | 'playing'
+    v.className = mode === 'playing' ? 'photo-video' : `photo-video ${mode === 'hidden' ? 'hidden' : 'is-' + mode}`;
+    if (v.classList) {
+      v.classList.toggle('hidden', mode === 'hidden');
+      v.classList.toggle('is-loading', mode === 'loading');
+      v.classList.toggle('is-preloading', mode === 'preloading');
+    }
+  }
+
+  function isShortClipVideo(videoEl, item = null) {
     const durationMs = Math.max(5, config.photoInterval) * 1000;
-    return dur * 1000 < durationMs - 250;
+    if (videoEl) {
+      const dur = videoEl.duration;
+      if (dur > 0 && Number.isFinite(dur)) {
+        return dur * 1000 < durationMs - 250;
+      }
+    }
+    if (item && item.mediaType === 'motion') return true;
+    if (item && item.durationSec > 0) {
+      return item.durationSec * 1000 < durationMs - 250;
+    }
+    return false;
   }
 
   function stopVideoElement(videoEl) {
     if (!videoEl) return;
     videoEl.onplaying = null;
     videoEl.onloadedmetadata = null;
+    videoEl.onloadeddata = null;
     videoEl.oncanplay = null;
     videoEl.ontimeupdate = null;
     videoEl.onended = null;
@@ -1225,22 +1265,25 @@
       videoEl.removeAttribute('src');
       videoEl.load();
     } catch {}
-    videoEl.classList.add('hidden');
+    setVideoVisualState(videoEl, 'hidden');
     if (videoEl.dataset && videoEl.dataset.dynamic === '1' && typeof videoEl.remove === 'function') {
       videoEl.remove();
     }
   }
 
-  function stopAllAlbumVideos() {
+  function stopAllAlbumVideos(preservePreload = false) {
     clearTimeout(state.photoVideoLoadTimer);
     clearTimeout(state.photoVideoEndTimer);
     state.photoVideoLoadTimer = null;
     state.photoVideoEndTimer = null;
+    const keepVideo = preservePreload && state.photoPreload ? state.photoPreload.video : null;
     const active = state.photoActiveVideo;
     state.photoActiveVideo = null;
-    if (active) stopVideoElement(active);
-    stopVideoElement($('photoVideo'));
-    stopVideoElement($('fsPhotoVideo'));
+    if (active && active !== keepVideo) stopVideoElement(active);
+    ['photoVideo', 'photoVideoPreload', 'fsPhotoVideo', 'fsPhotoVideoPreload'].forEach((id) => {
+      const el = $(id);
+      if (el && el !== keepVideo) stopVideoElement(el);
+    });
     syncPhotoMuteButtons();
   }
 
@@ -1270,25 +1313,22 @@
       : [];
     if (!candidates.length) return false;
 
-    const targetHost = state.photoFullscreen ? $('photoFrameOverlay') : $('photoStage');
-    const baseVideo = state.photoFullscreen ? $('fsPhotoVideo') : $('photoVideo');
-    const otherVideo = state.photoFullscreen ? $('photoVideo') : $('fsPhotoVideo');
-    if (!baseVideo) return false;
-    stopVideoElement(otherVideo);
-
-    state.photoVideoHasPlayed = false;
-    state.photoVideoLastTime = 0;
-    state.photoVideoStallMs = 0;
-    state.photoVideoPlayNudged = false;
+    const pair = getVideoSlotPair(state.photoFullscreen);
+    const otherPair = getVideoSlotPair(!state.photoFullscreen);
+    if (!pair.length) return false;
+    otherPair.forEach((el) => stopVideoElement(el));
 
     const itemKey = item.id || item.url;
     let promoted = null;
     let promotedIdx = 0;
     const pre = state.photoPreload;
+    const preHasSrc = !!(pre && pre.video && (pre.video.src || (typeof pre.video.getAttribute === 'function' && pre.video.getAttribute('src'))));
     if (
       pre &&
       pre.key === itemKey &&
       pre.video &&
+      preHasSrc &&
+      pair.includes(pre.video) &&
       !pre.failed &&
       !pre.video.error &&
       pre.video.networkState !== 3
@@ -1296,58 +1336,51 @@
       promoted = pre.video;
       promotedIdx = pre.srcIdx || 0;
       pre.video = null;
-      if (targetHost && promoted.parentNode !== targetHost && typeof targetHost.appendChild === 'function') {
-        targetHost.appendChild(promoted);
-      }
-      stopVideoElement(baseVideo);
+      pair.forEach((el) => {
+        if (el !== promoted) stopVideoElement(el);
+      });
+    } else {
+      pair.forEach((el) => stopVideoElement(el));
     }
+
+    const baseSlot = promoted
+      ? (pair.find((el) => el !== promoted) || pair[0])
+      : pair[0];
 
     const fallbackToStatic = () => {
       if (token !== state.photoPlayToken) return;
-      stopAllAlbumVideos();
+      stopAllAlbumVideos(true);
       state.photoElapsed = 0;
     };
 
     const wireVideoEvents = (videoEl, idx, isPromoted) => {
       if (token !== state.photoPlayToken) return;
+      if (state.photoPreload && state.photoPreload.video === videoEl) {
+        state.photoPreload.video = null;
+      }
       state.photoActiveVideo = videoEl;
+      state.photoVideoHasPlayed = false;
+      state.photoVideoLastTime = 0;
+      state.photoVideoStallMs = 0;
+      state.photoVideoPlayNudged = false;
       syncPhotoMuteButtons();
 
       clearTimeout(state.photoVideoLoadTimer);
       videoEl.onplaying = null;
       videoEl.onloadedmetadata = null;
+      videoEl.onloadeddata = null;
       videoEl.oncanplay = null;
       videoEl.ontimeupdate = null;
       videoEl.onended = null;
       videoEl.onerror = null;
 
-      videoEl.playsInline = true;
-      if (typeof videoEl.setAttribute === 'function') {
-        videoEl.setAttribute('playsinline', '');
-        videoEl.setAttribute('webkit-playsinline', '');
-      }
-      videoEl.muted = state.photoVideoMuted;
-      videoEl.loop = isShortClipVideo(videoEl);
+      prepareVideoAttributes(videoEl, state.photoVideoMuted);
+      videoEl.autoplay = true;
+      videoEl.loop = isShortClipVideo(videoEl, item);
+      // 關鍵修正：載入中絕不使用 display:none (.hidden)，改用 opacity:0 (.is-loading) 留在渲染樹中，避免 iPadOS Safari 拒播或卡住
+      setVideoVisualState(videoEl, isPromoted && videoEl.readyState >= 2 ? 'playing' : 'loading');
 
-      videoEl.onloadedmetadata = () => {
-        if (token !== state.photoPlayToken) return;
-        videoEl.loop = isShortClipVideo(videoEl);
-      };
-
-      // 修正：不再因為 !videoEl.paused 就無限等待，6 秒內未真正起播或 readyState < 2 即自動備援／退回靜態輪播
-      state.photoVideoLoadTimer = setTimeout(() => {
-        if (token !== state.photoPlayToken || state.photoPaused) return;
-        if (!state.photoVideoHasPlayed || videoEl.readyState < 2) {
-          if (isPromoted) {
-            stopVideoElement(videoEl);
-            trySource(idx === 0 ? 0 : idx + 1);
-          } else {
-            trySource(idx + 1);
-          }
-        }
-      }, 6000);
-
-      videoEl.onplaying = () => {
+      const markVideoPlaying = () => {
         if (token !== state.photoPlayToken) return;
         clearTimeout(state.photoVideoLoadTimer);
         state.photoVideoHasPlayed = true;
@@ -1355,19 +1388,52 @@
         state.photoVideoLastTime = Number(videoEl.currentTime) || 0;
         state.photoVideoPlayNudged = false;
         state.photoErrorCount = 0;
-        videoEl.loop = isShortClipVideo(videoEl);
-        videoEl.classList.remove('hidden');
+        videoEl.loop = isShortClipVideo(videoEl, item);
+        setVideoVisualState(videoEl, 'playing');
         if (state.photoPaused) {
           videoEl.pause();
         }
       };
 
+      videoEl.onloadedmetadata = () => {
+        if (token !== state.photoPlayToken) return;
+        videoEl.loop = isShortClipVideo(videoEl, item);
+      };
+
+      videoEl.onloadeddata = () => {
+        if (token !== state.photoPlayToken) return;
+        if (!videoEl.paused && videoEl.readyState >= 2) markVideoPlaying();
+      };
+
+      videoEl.onplaying = markVideoPlaying;
+
+      videoEl.ontimeupdate = () => {
+        if (token !== state.photoPlayToken) return;
+        if (!state.photoVideoHasPlayed && !videoEl.paused && videoEl.currentTime > 0.02) {
+          markVideoPlaying();
+        }
+      };
+
+      // 單一串流來源 6 秒內未真正起播即自動切換下一個候選來源（最後全部失敗才退回靜態封面）
+      state.photoVideoLoadTimer = setTimeout(() => {
+        if (token !== state.photoPlayToken || state.photoPaused) return;
+        if (!state.photoVideoHasPlayed || videoEl.readyState < 2) {
+          if (isPromoted) {
+            const retrySame = videoEl.readyState < 1;
+            stopVideoElement(videoEl);
+            trySource(retrySame ? idx : idx + 1, baseSlot);
+          } else {
+            trySource(idx + 1, videoEl);
+          }
+        }
+      }, 6000);
+
       videoEl.onended = () => {
         if (token !== state.photoPlayToken) return;
         clearTimeout(state.photoVideoLoadTimer);
         const durationMs = Math.max(5, config.photoInterval) * 1000;
-        // 影片短於設定秒數時，若總播放時間未足秒則強制重播到足秒
-        if (isShortClipVideo(videoEl) && state.photoElapsed < durationMs - 200) {
+        // 影片／原況照片短於設定秒數時，若總播放時間未足秒則強制重播到足秒
+        if (isShortClipVideo(videoEl, item) && state.photoElapsed < durationMs - 200) {
           videoEl.loop = true;
           try { videoEl.currentTime = 0; } catch {}
           if (!state.photoPaused) {
@@ -1394,83 +1460,84 @@
       videoEl.onerror = () => {
         if (token !== state.photoPlayToken) return;
         clearTimeout(state.photoVideoLoadTimer);
-        if (isPromoted) {
-          stopVideoElement(videoEl);
-          trySource(idx === 0 ? 0 : idx + 1);
-        } else {
-          trySource(idx + 1);
-        }
+        if (isPromoted) stopVideoElement(videoEl);
+        trySource(idx + 1, videoEl);
       };
 
       try {
         if (isPromoted) {
-          videoEl.className = videoEl.readyState >= 2 ? 'photo-video' : 'photo-video hidden';
-          try { videoEl.currentTime = 0; } catch {}
+          if (videoEl.readyState >= 1 && videoEl.currentTime > 0.05) {
+            try { videoEl.currentTime = 0; } catch {}
+          }
         } else {
           videoEl.src = candidates[idx];
           videoEl.load();
         }
         const playPromise = videoEl.play();
-        if (playPromise && typeof playPromise.catch === 'function') {
-          playPromise.catch((err) => {
+        if (playPromise && typeof playPromise.then === 'function') {
+          playPromise.then(() => {
+            if (token !== state.photoPlayToken) return;
+            if (!videoEl.paused && videoEl.readyState >= 2) {
+              markVideoPlaying();
+            }
+          }).catch((err) => {
             if (token !== state.photoPlayToken || state.photoPaused) return;
             const isNotAllowed = err && err.name === 'NotAllowedError';
             // 若瀏覽器阻擋有聲自動播放，自動降回靜音再試一次
             if (!state.photoVideoMuted) {
               state.photoVideoMuted = true;
-              videoEl.muted = true;
+              prepareVideoAttributes(videoEl, true);
               syncPhotoMuteButtons();
               const retry = videoEl.play();
               if (retry && typeof retry.catch === 'function') {
                 retry.catch((err2) => {
                   if (token !== state.photoPlayToken || state.photoPaused) return;
-                  if (err2 && err2.name === 'NotAllowedError') {
-                    fallbackToStatic();
-                  } else if (isPromoted) {
+                  if (isPromoted) {
                     stopVideoElement(videoEl);
-                    trySource(0);
+                    trySource(idx, baseSlot);
+                  } else if (err2 && err2.name === 'NotAllowedError') {
+                    fallbackToStatic();
                   } else {
-                    trySource(idx + 1);
+                    trySource(idx + 1, videoEl);
                   }
                 });
               }
+            } else if (isPromoted) {
+              // 預載節點播放遭拒或異常時，改由主節點重新載入播放，不直接放棄
+              stopVideoElement(videoEl);
+              trySource(idx, baseSlot);
             } else if (isNotAllowed) {
-              // 靜音仍被省電模式／系統阻擋自動播放時，立刻退回靜態封面計時以免卡死
+              // 主節點靜音仍被省電模式／系統阻擋自動播放時，立刻退回靜態封面計時以免卡死
               fallbackToStatic();
             } else {
-              if (isPromoted) {
-                stopVideoElement(videoEl);
-                trySource(0);
-              } else {
-                trySource(idx + 1);
-              }
+              trySource(idx + 1, videoEl);
             }
           });
         }
       } catch {
         if (isPromoted) {
           stopVideoElement(videoEl);
-          trySource(0);
+          trySource(idx, baseSlot);
         } else {
-          trySource(idx + 1);
+          trySource(idx + 1, videoEl);
         }
       }
     };
 
-    const trySource = (idx) => {
+    const trySource = (idx, targetSlot = baseSlot) => {
       if (token !== state.photoPlayToken) return;
       if (idx >= candidates.length) {
         // 所有影片串流來源皆失敗時，保留靜態封面並退回一般輪播計時
         fallbackToStatic();
         return;
       }
-      wireVideoEvents(baseVideo, idx, false);
+      wireVideoEvents(targetSlot || baseSlot, idx, false);
     };
 
     if (promoted) {
       wireVideoEvents(promoted, promotedIdx, true);
     } else {
-      trySource(0);
+      trySource(0, baseSlot);
     }
     return true;
   }
@@ -1612,7 +1679,7 @@
     }
   }
 
-  // 背景預載「下一張」：圖片＋（若為影片／原況）隱藏的 <video preload=auto>，切換時直接接手播放
+  // 背景預載「下一張」：圖片＋（若為影片／原況）使用靜態備用 <video> 槽位預先緩衝，切換時零重連直接接手播放
   function preloadNextPhoto() {
     const photoVisible = (state.mediaMode === 'photos' || state.photoFullscreen) && !state.nightActive;
     const list = getActivePhotoList();
@@ -1627,49 +1694,46 @@
       return;
     }
     const key = next.id || next.url;
-    const targetHost = state.photoFullscreen ? $('photoFrameOverlay') : $('photoStage');
-    if (state.photoPreload && state.photoPreload.key === key && state.photoPreload.host === targetHost) {
+    const pair = getVideoSlotPair(state.photoFullscreen);
+    const standbySlot = state.photoActiveVideo
+      ? (pair.find((el) => el !== state.photoActiveVideo) || null)
+      : (pair[1] || pair[0] || null);
+    if (state.photoPreload && state.photoPreload.key === key && state.photoPreload.video === standbySlot) {
       return;
     }
     releasePhotoPreload();
 
-    const pre = { key, img: new Image(), video: null, host: targetHost, srcIdx: 0, failed: false };
+    const pre = { key, img: new Image(), video: null, srcIdx: 0, failed: false };
+    state.photoPreload = pre;
     pre.img.decoding = 'async';
     pre.img.onload = () => { if (pre.img) { pre.img.onload = null; pre.img.onerror = null; } };
     pre.img.onerror = () => { if (pre.img) { pre.img.onload = null; pre.img.onerror = null; } };
     pre.img.src = next.url;
 
     const urls = Array.isArray(next.videoUrls) ? next.videoUrls.filter((u) => typeof u === 'string' && u) : [];
-    if ((next.mediaType === 'video' || next.mediaType === 'motion') && urls.length && targetHost && typeof document.createElement === 'function') {
-      const v = document.createElement('video');
-      v.className = 'photo-preload-video';
-      if (v.dataset) v.dataset.dynamic = '1';
-      v.muted = true;
-      v.playsInline = true;
-      if (typeof v.setAttribute === 'function') {
-        v.setAttribute('playsinline', '');
-        v.setAttribute('webkit-playsinline', '');
-        v.setAttribute('aria-hidden', 'true');
-      }
-      v.preload = 'auto';
+    if ((next.mediaType === 'video' || next.mediaType === 'motion') && urls.length && standbySlot) {
+      stopVideoElement(standbySlot);
+      prepareVideoAttributes(standbySlot, true);
+      standbySlot.autoplay = false;
+      standbySlot.loop = isShortClipVideo(null, next);
+      standbySlot.preload = 'auto';
+      setVideoVisualState(standbySlot, 'preloading');
 
       const loadCandidate = (idx) => {
         if (state.photoPreload !== pre) return;
         if (idx >= urls.length) {
           pre.failed = true;
-          v.onerror = null;
+          standbySlot.onerror = null;
           return;
         }
         pre.srcIdx = idx;
-        v.src = urls[idx];
-        try { v.load(); } catch {}
+        standbySlot.src = urls[idx];
+        try { standbySlot.load(); } catch {}
       };
-      v.onerror = () => loadCandidate(pre.srcIdx + 1);
-      if (typeof targetHost.appendChild === 'function') targetHost.appendChild(v);
-      pre.video = v;
+      standbySlot.onerror = () => loadCandidate(pre.srcIdx + 1);
+      pre.video = standbySlot;
       loadCandidate(0);
     }
-    state.photoPreload = pre;
   }
 
   function renderPhotoEmptyState() {
@@ -1772,7 +1836,7 @@
 
   function showCurrentPhoto(immediate = false) {
     const token = ++state.photoPlayToken;
-    stopAllAlbumVideos();
+    stopAllAlbumVideos(true);
     setPhotoProgress(0);
     state.photoElapsed = 0;
     state.photoSlideStartedAt = Date.now();
@@ -2205,22 +2269,22 @@
     if (v) {
       if (state.photoPaused) return;
 
+      const curItem = getCurrentPhotoItem();
       const dur = v.duration;
       const hasValidDur = dur > 0 && Number.isFinite(dur);
       const curT = Number(v.currentTime) || 0;
-      const isAdvancing = !v.paused && v.readyState >= 2 && Math.abs(curT - state.photoVideoLastTime) > 0.02;
+      const shortClip = isShortClipVideo(v, curItem);
 
-      if (isAdvancing) {
-        state.photoVideoLastTime = curT;
+      // 若影片其實已經開始推進時間但漏發 playing 事件，補行顯示並解除載入逾時
+      if (!state.photoVideoHasPlayed && !v.paused && v.readyState >= 2 && curT > 0.02) {
+        clearTimeout(state.photoVideoLoadTimer);
+        state.photoVideoHasPlayed = true;
         state.photoVideoStallMs = 0;
-        state.photoVideoPlayNudged = false;
-      } else {
-        state.photoVideoStallMs += dtMs;
+        state.photoVideoLastTime = curT;
+        setVideoVisualState(v, 'playing');
       }
 
       if (hasValidDur) {
-        // 影片比輪播秒數短 → 重複播放到足秒；比輪播秒數長 → 播完再換（含 WebKit 漏發 onended 保底）
-        const shortClip = dur * 1000 < durationMs - 250;
         if (v.loop !== shortClip) v.loop = shortClip;
         if (!shortClip) {
           setPhotoProgress(curT / dur);
@@ -2236,46 +2300,65 @@
             }
             return;
           }
-        } else if (!v.paused && v.readyState >= 2) {
-          state.photoElapsed += dtMs;
-          setPhotoProgress(state.photoElapsed / durationMs);
-          if (state.photoElapsed >= durationMs) {
+        } else {
+          // 短片／原況照片：若 Safari 忽略動態 loop 在結尾停住，立刻重播到足秒
+          if (state.photoElapsed < durationMs - 250 && (v.ended || (curT >= dur - 0.08 && v.paused))) {
+            v.loop = true;
+            try { v.currentTime = 0; } catch {}
+            const rp = v.play();
+            if (rp && typeof rp.catch === 'function') rp.catch(() => {});
+          }
+          if (!v.paused && v.readyState >= 2) {
+            state.photoElapsed += dtMs;
+            setPhotoProgress(state.photoElapsed / durationMs);
+            if (state.photoElapsed >= durationMs) {
+              state.photoElapsed = 0;
+              if (canAdvance) {
+                stepPhoto(1);
+                return;
+              }
+            }
+          }
+        }
+      }
+
+      // 僅在「已起播之後」才累計播放中卡頓時間（載入階段由每個候選網址各自的 6 秒 photoVideoLoadTimer 負責，不誤殺慢速切換）
+      if (state.photoVideoHasPlayed) {
+        const isAdvancing = !v.paused && v.readyState >= 2 && Math.abs(curT - state.photoVideoLastTime) > 0.02;
+        if (isAdvancing) {
+          state.photoVideoLastTime = curT;
+          state.photoVideoStallMs = 0;
+          state.photoVideoPlayNudged = false;
+        } else {
+          state.photoVideoStallMs += dtMs;
+        }
+
+        if (state.photoVideoStallMs >= 3000 && v.paused && !state.photoVideoPlayNudged) {
+          state.photoVideoPlayNudged = true;
+          const np = v.play();
+          if (np && typeof np.catch === 'function') np.catch(() => {});
+        }
+        if (state.photoVideoStallMs >= 8000) {
+          state.photoVideoStallMs = 0;
+          if (canAdvance) {
+            stopAllAlbumVideos(true);
+            stepPhoto(1);
+          } else {
+            stopAllAlbumVideos(true);
             state.photoElapsed = 0;
-            if (canAdvance) stepPhoto(1);
           }
           return;
         }
       }
 
-      // 統一卡頓救援（含 duration NaN/Infinity、系統靜音中斷、串流凍結）
-      if (state.photoVideoStallMs >= 3000 && v.paused && !state.photoVideoPlayNudged) {
-        state.photoVideoPlayNudged = true;
-        const np = v.play();
-        if (np && typeof np.catch === 'function') np.catch(() => {});
-      }
-      if (state.photoVideoStallMs >= 8000) {
-        state.photoVideoStallMs = 0;
-        if (!state.photoVideoHasPlayed) {
-          // 影片始終未起播：收掉影片，立刻交回靜態封面倒數
-          stopAllAlbumVideos();
-        } else if (canAdvance) {
-          stopAllAlbumVideos();
-          stepPhoto(1);
-        } else {
-          stopAllAlbumVideos();
-          state.photoElapsed = 0;
-        }
-        return;
-      }
-
       // 單張最長牆鐘保險絲，確保絕不會無限卡在同一張
       const maxWallMs = hasValidDur
-        ? (dur * 1000 < durationMs - 250
-            ? durationMs + 12000
+        ? (shortClip
+            ? durationMs + 15000
             : Math.min(10 * 60 * 1000, Math.max(durationMs * 2, dur * 1000 + 20000)))
-        : Math.max(durationMs + 15000, 35000);
+        : Math.max(durationMs + 20000, 40000);
       if (state.photoSlideStartedAt > 0 && Date.now() - state.photoSlideStartedAt > maxWallMs && canAdvance) {
-        stopAllAlbumVideos();
+        stopAllAlbumVideos(true);
         stepPhoto(1);
       }
       return;
