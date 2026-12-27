@@ -14,7 +14,7 @@
  * ============================================================================
  */
 
-const GAS_VERSION = '2.9';
+const GAS_VERSION = '2.10';
 
 // ★★★ 請修改以下設定 ★★★
 const CONFIG = {
@@ -95,6 +95,7 @@ function doGet(e) {
         gasVersion: GAS_VERSION,
         supportsYtSearch: true,
         supportsPhotoBatch: true,
+        supportsPhotoLocation: true,
         supportsBus: true,
         supportsCalendarWrite: true,
         calendarFound: !!cal,
@@ -150,6 +151,10 @@ function doGet(e) {
 
     if (action === 'deleteEvent') {
       return jsonResponse(handleDeleteCalendarEvent(params));
+    }
+
+    if (action === 'photoLocation') {
+      return jsonResponse(handlePhotoLocationAction(params));
     }
 
     // 預設 action === 'all'
@@ -2181,6 +2186,265 @@ function handleBusRouteStops(params) {
     goStops: decorate(routeObj.goRaw, 0, routeObj.lastStop ? '往 ' + routeObj.lastStop : '去程'),
     backStops: decorate(routeObj.backRaw, 1, routeObj.beginStop ? '往 ' + routeObj.beginStop : '返程')
   };
+}
+
+// ==================== 6. Google 相簿單張拍攝地點查詢 (v2.10) ====================
+function parsePhotoShareUrl(photoUrl) {
+  const url = String(photoUrl || '').trim();
+  const m = url.match(/\/share\/([^/?#]+)\/photo\/([^/?#]+)/);
+  if (!m) return { albumId: '', mediaKey: '', authKey: '' };
+  const keyMatch = url.match(/[?&]key=([^&#]+)/);
+  return {
+    albumId: decodeURIComponent(m[1] || ''),
+    mediaKey: decodeURIComponent(m[2] || ''),
+    authKey: keyMatch ? decodeURIComponent(keyMatch[1] || '') : ''
+  };
+}
+
+function isPlausibleLatLon(lat, lon) {
+  if (typeof lat !== 'number' || typeof lon !== 'number') return false;
+  if (!isFinite(lat) || !isFinite(lon)) return false;
+  if (Math.abs(lat) > 90 || Math.abs(lon) > 180) return false;
+  if (Math.abs(lat) < 0.001 && Math.abs(lon) < 0.001) return false;
+  // 排除純整數像素尺寸（例如 [1920, 1080] 或 [40, 30]）
+  if (Math.floor(lat) === lat && Math.floor(lon) === lon) return false;
+  return true;
+}
+
+function findLatLonInNode(node, depth) {
+  if (depth > 6 || node === null || node === undefined) return null;
+  if (!Array.isArray(node)) return null;
+  if (node.length >= 2 && isPlausibleLatLon(node[0], node[1])) {
+    return { lat: node[0], lon: node[1] };
+  }
+  for (let i = 0; i < node.length; i++) {
+    const child = node[i];
+    if (Array.isArray(child)) {
+      const hit = findLatLonInNode(child, depth + 1);
+      if (hit) return hit;
+    }
+  }
+  return null;
+}
+
+function extractPlaceStringFromNode(node, depth) {
+  if (depth > 5 || node === null || node === undefined) return '';
+  if (typeof node === 'string') {
+    const s = node.trim();
+    if (!s || s.length > 48) return '';
+    if (/^https?:\/\//i.test(s) || /^AF1Qip/i.test(s)) return '';
+    if (/\.(jpe?g|png|heic|webp|mp4|mov|gif)$/i.test(s)) return '';
+    if (/^[0-9a-zA-Z_\-\/\.: ]+$/.test(s) && s.length < 4) return '';
+    return s;
+  }
+  if (Array.isArray(node)) {
+    for (let i = 0; i < node.length; i++) {
+      const hit = extractPlaceStringFromNode(node[i], depth + 1);
+      if (hit) return hit;
+    }
+  }
+  return '';
+}
+
+function extractLocationFromItemInfo(inner) {
+  const root = Array.isArray(inner) && Array.isArray(inner[0]) ? inner[0] : (Array.isArray(inner) ? inner : null);
+  if (!root) return { locationName: '', lat: null, lon: null };
+
+  // 優先檢查 Google 相簿常見的地點欄位（索引 9、13、14）
+  const candidateSlots = [root[9], root[13], root[14]];
+  let coords = null;
+  let placeName = '';
+
+  for (let i = 0; i < candidateSlots.length; i++) {
+    const slot = candidateSlots[i];
+    if (!Array.isArray(slot)) continue;
+    if (!coords) coords = findLatLonInNode(slot, 0);
+    if (!placeName) placeName = extractPlaceStringFromNode(slot, 0);
+    if (coords && placeName) break;
+  }
+
+  // 若常見索引未命中，做有限深度搜尋座標（僅接受含小數的合法經緯度配對）
+  if (!coords) {
+    for (let i = 6; i < root.length; i++) {
+      const hit = findLatLonInNode(root[i], 0);
+      if (hit) {
+        coords = hit;
+        break;
+      }
+    }
+  }
+
+  return {
+    locationName: placeName || '',
+    lat: coords ? coords.lat : null,
+    lon: coords ? coords.lon : null
+  };
+}
+
+function formatReverseGeoLabel(data) {
+  if (!data || typeof data !== 'object') return '';
+  const countryCode = String(data.countryCode || '').toUpperCase();
+  const rawAdmin = String(data.principalSubdivision || '').trim();
+  const rawCity = String(data.city || '').trim();
+  const rawLoc = String(data.locality || '').trim();
+  const cleanAdmin = rawAdmin.replace(/台灣省|臺灣省/, '').replace(/市$|縣$/, '');
+  const cleanCity = rawCity.replace(/市$|縣$/, '');
+
+  if (countryCode === 'TW') {
+    const dist = (rawLoc && rawLoc !== rawAdmin)
+      ? rawLoc
+      : (rawCity && rawCity !== rawAdmin ? rawCity : '');
+    const cityPart = cleanAdmin || cleanCity;
+    if (cityPart && dist && dist.indexOf(cityPart) === -1) {
+      return cityPart + dist;
+    }
+    return dist || rawCity || rawAdmin || '';
+  }
+
+  const parts = [];
+  if (rawCity || rawAdmin) parts.push(rawCity || rawAdmin);
+  if (rawLoc && rawLoc !== rawCity && rawLoc !== rawAdmin && parts.length < 2) {
+    parts.push(rawLoc);
+  }
+  if (!parts.length && data.countryName) parts.push(String(data.countryName).trim());
+  return parts.join(' ');
+}
+
+function reverseGeocodeToZh(lat, lon) {
+  const cache = CacheService.getScriptCache();
+  const gridKey = 'geo_zh_v1_' + Number(lat).toFixed(2) + ',' + Number(lon).toFixed(2);
+  const cached = cache.get(gridKey);
+  if (cached !== null) return cached;
+
+  try {
+    const url =
+      'https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=' +
+      encodeURIComponent(String(lat)) +
+      '&longitude=' +
+      encodeURIComponent(String(lon)) +
+      '&localityLanguage=zh-Hant';
+    const resp = UrlFetchApp.fetch(url, { muteHttpExceptions: true });
+    if (resp.getResponseCode() !== 200) return '';
+    const data = JSON.parse(resp.getContentText('UTF-8') || '{}');
+    const label = formatReverseGeoLabel(data);
+    cache.put(gridKey, label || '', label ? 21600 : 1800);
+    return label || '';
+  } catch (e) {
+    return '';
+  }
+}
+
+function fetchPhotoItemInfoRpc(mediaKey, authKey) {
+  const payloads = [
+    [mediaKey, 1, authKey || null, null, 1],
+    [mediaKey, 1, authKey || null]
+  ];
+  for (let p = 0; p < payloads.length; p++) {
+    try {
+      const fReq = JSON.stringify([
+        [['fDcn4b', JSON.stringify(payloads[p]), null, 'generic']]
+      ]);
+      const resp = UrlFetchApp.fetch(
+        'https://photos.google.com/_/PhotosUi/data/batchexecute?rpcids=fDcn4b&hl=zh-TW',
+        {
+          method: 'post',
+          contentType: 'application/x-www-form-urlencoded;charset=UTF-8',
+          muteHttpExceptions: true,
+          headers: {
+            'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36',
+            'Accept-Language': 'zh-TW,zh;q=0.9,en;q=0.8'
+          },
+          payload: 'f.req=' + encodeURIComponent(fReq)
+        }
+      );
+      if (resp.getResponseCode() !== 200) continue;
+      const raw = (resp.getContentText('UTF-8') || '').replace(/^\)\]\}'\s*/, '');
+      const lines = raw.split('\n');
+      for (let i = 0; i < lines.length; i++) {
+        const t = lines[i].trim();
+        if (!t || t.charAt(0) !== '[') continue;
+        try {
+          const arr = JSON.parse(t);
+          for (let j = 0; j < arr.length; j++) {
+            const row = arr[j];
+            if (Array.isArray(row) && row[0] === 'wrb.fr' && row[1] === 'fDcn4b' && typeof row[2] === 'string') {
+              return JSON.parse(row[2]);
+            }
+          }
+        } catch (pe) {}
+      }
+    } catch (e) {}
+  }
+  return null;
+}
+
+function fetchPhotoLocationByShareInfo(albumId, mediaKey, authKey) {
+  if (!mediaKey) return { location: '', hasCoords: false };
+  const cache = CacheService.getScriptCache();
+  const cacheKey = makeCacheKey('gp_loc_v1_', mediaKey + '|' + (authKey || ''));
+  const cached = cache.get(cacheKey);
+  if (cached !== null) {
+    try { return JSON.parse(cached); } catch (e) {}
+  }
+
+  const inner = fetchPhotoItemInfoRpc(mediaKey, authKey);
+  if (!inner) {
+    return { location: '', hasCoords: false };
+  }
+
+  const info = extractLocationFromItemInfo(inner);
+  let label = info.locationName || '';
+  if (!label && info.lat !== null && info.lon !== null) {
+    label = reverseGeocodeToZh(info.lat, info.lon);
+  }
+
+  const result = {
+    location: label || '',
+    hasCoords: info.lat !== null && info.lon !== null
+  };
+  try {
+    cache.put(cacheKey, JSON.stringify(result), result.location ? 21600 : 1800);
+  } catch (e) {}
+  return result;
+}
+
+function handlePhotoLocationAction(params) {
+  const photoUrl = String(params.photoUrl || '').trim();
+  const parsed = photoUrl ? parsePhotoShareUrl(photoUrl) : { albumId: '', mediaKey: '', authKey: '' };
+  const albumId = String(params.albumId || parsed.albumId || '').trim();
+  const mediaKey = String(params.mediaKey || parsed.mediaKey || '').trim();
+  const authKey = String(params.authKey || parsed.authKey || '').trim();
+
+  if (!mediaKey) {
+    return { ok: true, gasVersion: GAS_VERSION, location: '', hasCoords: false };
+  }
+  const info = fetchPhotoLocationByShareInfo(albumId, mediaKey, authKey);
+  return {
+    ok: true,
+    gasVersion: GAS_VERSION,
+    location: info.location || '',
+    hasCoords: !!info.hasCoords
+  };
+}
+
+/**
+ * 手動診斷函式：在 Apps Script 編輯器選取 testPhotoLocation 後按「執行」，
+ * 可立即確認你的共享相簿匿名查詢是否真的有回傳 GPS 座標或地名。
+ */
+function testPhotoLocation() {
+  const albums = CONFIG.GOOGLE_PHOTOS_ALBUMS || [];
+  if (!albums.length) {
+    Logger.log('請先在 CONFIG.GOOGLE_PHOTOS_ALBUMS 填入一筆相簿分享連結再測試。');
+    return;
+  }
+  const batch = getGooglePhotosBatch(albums, null, 5, 0);
+  Logger.log('取得樣本張數：' + batch.items.length);
+  for (let i = 0; i < batch.items.length; i++) {
+    const it = batch.items[i];
+    const parsed = parsePhotoShareUrl(it.photoUrl || '');
+    const res = fetchPhotoLocationByShareInfo(parsed.albumId, parsed.mediaKey, parsed.authKey);
+    Logger.log('[' + (i + 1) + '] ' + (it.date || '') + ' -> location="' + res.location + '", hasCoords=' + res.hasCoords);
+  }
 }
 
 

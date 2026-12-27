@@ -147,6 +147,7 @@
     photosFetchedAt: 0,
     lastPhotoAutoRefreshAt: 0,
     lastFrameWallMs: Date.now(),
+    photoLocationUnsupported: false,
 
     // Night standby
     nightActive: false,
@@ -1989,6 +1990,75 @@
     }
   }
 
+  const photoLocationCache = new Map();
+  const PHOTO_LOCATION_CACHE_MAX = 400;
+
+  function getPhotoLocationKey(photo) {
+    if (!photo) return '';
+    return String(photo.id || photo.photoUrl || photo.url || '');
+  }
+
+  function getCachedPhotoLocation(photo) {
+    if (!photo) return '';
+    if (typeof photo.location === 'string' && photo.location.trim()) return photo.location.trim();
+    const key = getPhotoLocationKey(photo);
+    if (!key || !photoLocationCache.has(key)) return '';
+    return photoLocationCache.get(key) || '';
+  }
+
+  function setCachedPhotoLocation(key, loc) {
+    if (!key) return;
+    if (photoLocationCache.size >= PHOTO_LOCATION_CACHE_MAX && !photoLocationCache.has(key)) {
+      const oldestKey = photoLocationCache.keys().next().value;
+      if (oldestKey !== undefined) photoLocationCache.delete(oldestKey);
+    }
+    photoLocationCache.set(key, String(loc || '').trim());
+  }
+
+  function formatPhotoCaptionText(baseAlbum, dateStr, locStr) {
+    const parts = [baseAlbum];
+    if (dateStr) parts.push(dateStr);
+    if (locStr) parts.push(`📍 ${locStr}`);
+    return parts.join(' · ');
+  }
+
+  function fetchPhotoLocationAsync(photo, baseAlbum, token) {
+    if (!photo || !config.gasUrl || !photo.photoUrl || state.photoLocationUnsupported) return;
+    const key = getPhotoLocationKey(photo);
+    if (!key || photoLocationCache.has(key)) return;
+
+    const params = new URLSearchParams({
+      action: 'photoLocation',
+      token: config.gasToken || '',
+      photoUrl: photo.photoUrl
+    });
+    const url = `${config.gasUrl}?${params.toString()}`;
+
+    fetchWithTimeout(url, 8000)
+      .then((res) => res.json())
+      .then((data) => {
+        if (!data || !data.ok) return;
+        // 若 GAS 仍為舊版（未支援 photoLocation），本次階段停止重複查詢
+        if (typeof data.location !== 'string') {
+          state.photoLocationUnsupported = true;
+          return;
+        }
+        const loc = data.location.trim();
+        setCachedPhotoLocation(key, loc);
+        if (loc) photo.location = loc;
+        if (token === state.photoPlayToken && loc) {
+          const updated = formatPhotoCaptionText(baseAlbum, photo.date, loc);
+          const capEl = $('photoCaptionText');
+          const fsCapEl = $('fsCaption');
+          if (capEl) capEl.textContent = updated;
+          if (fsCapEl) fsCapEl.textContent = updated;
+        }
+      })
+      .catch(() => {
+        // 靜默失敗，不影響輪播
+      });
+  }
+
   function showCurrentPhoto(immediate = false) {
     const token = ++state.photoPlayToken;
     stopAllAlbumVideos(true);
@@ -2038,10 +2108,14 @@
     }
 
     const baseAlbum = photo.album || photo.title || 'Google 相簿';
-    const captionStr = photo.date ? `${baseAlbum} · ${photo.date}` : baseAlbum;
+    const cachedLoc = getCachedPhotoLocation(photo);
+    const captionStr = formatPhotoCaptionText(baseAlbum, photo.date, cachedLoc);
     $('photoCaptionText').textContent = captionStr;
     $('photoSourceTag').textContent = state.photoFavMode ? '❤️ 看板精選' : 'Google 相簿';
     $('fsCaption').textContent = captionStr;
+    if (!cachedLoc) {
+      fetchPhotoLocationAsync(photo, baseAlbum, token);
+    }
 
     const codeLabel = formatPhotoCodeLabel(photo, listIdx);
     const codeBadge = $('photoCodeBadge');
