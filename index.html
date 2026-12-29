@@ -12,7 +12,7 @@
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/svg+xml" href="./icon.svg" />
   <link rel="apple-touch-icon" href="./icon.svg" />
-  <link rel="stylesheet" href="./styles.css?v=20261229b" />
+  <link rel="stylesheet" href="./styles.css?v=20261229c" />
 </head>
 <body>
   <div id="app" class="dashboard">
@@ -631,7 +631,7 @@
   <div id="settingsModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
     <div class="modal-box settings-modal-box">
       <header class="modal-header">
-        <h3>看板設定 <span class="version-badge">v2.15</span></h3>
+        <h3>看板設定 <span class="version-badge">v2.16</span></h3>
         <button id="btnCloseSettings" class="modal-close" type="button">✕</button>
       </header>
 
@@ -764,6 +764,20 @@
             <input id="setSolidPowerSave" type="checkbox" />
             <span>純色省電模式（關閉微光暈與毛玻璃模糊，節省電量與 GPU 負荷）</span>
           </label>
+          <div class="clock-scale-box glass-intensity-box">
+            <div class="clock-scale-head">
+              <label class="field-label" for="setGlassIntensity" style="margin: 0;">毛玻璃／液態玻璃強度</label>
+              <strong id="glassIntensityBadge" class="clock-scale-badge">75%</strong>
+            </div>
+            <input id="setGlassIntensity" class="clock-scale-slider" type="range" min="0" max="100" step="5" value="75" aria-label="毛玻璃效果強度百分比" />
+            <div id="glassIntensityPresets" class="clock-scale-presets">
+              <button class="mini-pill" type="button" data-gint="0">純色 0%</button>
+              <button class="mini-pill" type="button" data-gint="40">柔和 40%</button>
+              <button class="mini-pill active" type="button" data-gint="75">明顯 75%</button>
+              <button class="mini-pill" type="button" data-gint="100">極致 100%</button>
+            </div>
+            <span id="glassIntensityHint" class="s-hint">即時調整背景光暈、卡片透光率、模糊度與亮邊反光（拖曳時自動淡化背景遮罩方便預覽）。</span>
+          </div>
 
           <div class="divider" style="margin: 12px 0;"></div>
 
@@ -817,7 +831,7 @@
     </div>
   </div>
 
-  <script src="./holidays-tw.js?v=20261229b"></script>
-  <script src="./app.js?v=20261229b"></script>
+  <script src="./holidays-tw.js?v=20261229c"></script>
+  <script src="./app.js?v=20261229c"></script>
 </body>
 </html>

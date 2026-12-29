@@ -55,6 +55,7 @@
     layoutVersion: 4,
     themeMode: 'system',        // 'system' | 'dark' | 'light'
     solidPowerSave: false,      // true = 純色省電（關閉微光暈與毛玻璃模糊）
+    glassIntensity: 75,         // 0–100（毛玻璃強度，step 5）
     clockMode: 'digital',       // 'digital' | 'analog'
     clockScale: 1.15,           // 0.80 - 1.50
     digitalFace: 'modern',      // 'modern' | 'flip' | 'led'
@@ -174,6 +175,13 @@
     return DEFAULT_CONFIG.themeMode;
   }
 
+  function normalizeGlassIntensity(val) {
+    const n = Number(val);
+    if (!Number.isFinite(n)) return DEFAULT_CONFIG.glassIntensity;
+    const clamped = Math.min(100, Math.max(0, n));
+    return Math.round(clamped / 5) * 5;
+  }
+
   function fetchWithTimeout(url, timeoutMs = 20000) {
     if (typeof AbortController !== 'function') return fetch(url);
     const ctrl = new AbortController();
@@ -251,6 +259,7 @@
       const busMode = validWatches.length > 0 && parsed.busMode === 'watch' ? 'watch' : 'nearby';
       const themeMode = normalizeThemeMode(parsed.themeMode);
       const solidPowerSave = !!parsed.solidPowerSave;
+      const glassIntensity = normalizeGlassIntensity(parsed.glassIntensity);
       const clockMode = parsed.clockMode === 'analog' ? 'analog' : 'digital';
       const clockScale = normalizeClockScale(parsed.clockScale);
       const digitalFace = DIGITAL_FACES.some((f) => f.id === parsed.digitalFace) ? parsed.digitalFace : 'modern';
@@ -266,6 +275,7 @@
         layoutVersion: 4,
         themeMode,
         solidPowerSave,
+        glassIntensity,
         clockMode,
         clockScale,
         digitalFace,
@@ -375,6 +385,26 @@
     } else {
       metaTheme.setAttribute('content', isSolid ? '#0b0f14' : '#080c12');
     }
+  }
+
+  function applyGlassIntensity(val = config.glassIntensity) {
+    const pct = normalizeGlassIntensity(val);
+    const t = pct / 100;
+    const rootStyle = document.documentElement && document.documentElement.style;
+    if (rootStyle && typeof rootStyle.setProperty === 'function') {
+      rootStyle.setProperty('--glass-blur', `${Math.round(t * 32)}px`);
+      rootStyle.setProperty('--glass-sat', `${Math.round(100 + t * 90)}%`);
+      rootStyle.setProperty('--glass-glow', String(Math.min(1, Number((t * 1.15).toFixed(2)))));
+      rootStyle.setProperty('--glass-sheen-a', String(Number((0.02 + t * 0.16).toFixed(2))));
+      rootStyle.setProperty('--glass-card-top-a', String(Number((0.92 - t * 0.68).toFixed(2))));
+      rootStyle.setProperty('--glass-card-bot-a', String(Number((0.94 - t * 0.78).toFixed(2))));
+      rootStyle.setProperty('--glass-card-light-top-a', String(Number((0.96 - t * 0.64).toFixed(2))));
+      rootStyle.setProperty('--glass-card-light-bot-a', String(Number((0.98 - t * 0.76).toFixed(2))));
+      rootStyle.setProperty('--glass-rim-outer-a', String(Number((0.12 + t * 0.22).toFixed(2))));
+      rootStyle.setProperty('--glass-rim-top-a', String(Number((0.14 + t * 0.42).toFixed(2))));
+      rootStyle.setProperty('--glass-rim-inner-a', String(Number((0.06 + t * 0.36).toFixed(2))));
+    }
+    return pct;
   }
 
   function applySurfaceMode(solidPowerSave = config.solidPowerSave) {
@@ -3855,6 +3885,7 @@
   let editingYtIdx = -1;
   let pendingThemeMode = normalizeThemeMode(config.themeMode);
   let pendingSolidPowerSave = !!config.solidPowerSave;
+  let pendingGlassIntensity = normalizeGlassIntensity(config.glassIntensity);
   let pendingClockMode = config.clockMode;
   let pendingDigitalFace = config.digitalFace;
   let pendingAnalogFace = config.analogFace;
@@ -4212,7 +4243,9 @@
 
     pendingThemeMode = normalizeThemeMode(config.themeMode);
     pendingSolidPowerSave = !!config.solidPowerSave;
+    pendingGlassIntensity = normalizeGlassIntensity(config.glassIntensity);
     if ($('setSolidPowerSave')) $('setSolidPowerSave').checked = pendingSolidPowerSave;
+    syncGlassIntensitySettingsUI();
     pendingClockMode = config.clockMode;
     pendingDigitalFace = config.digitalFace;
     pendingAnalogFace = config.analogFace;
@@ -4266,12 +4299,37 @@
     }
   }
 
+  function syncGlassIntensitySettingsUI() {
+    const pct = normalizeGlassIntensity(pendingGlassIntensity);
+    const slider = $('setGlassIntensity');
+    const badge = $('glassIntensityBadge');
+    const hint = $('glassIntensityHint');
+    const box = slider && slider.closest ? slider.closest('.glass-intensity-box') : null;
+    if (slider) slider.value = String(pct);
+    if (badge) badge.textContent = pendingSolidPowerSave ? '純色省電中' : `${pct}%`;
+    if (box && box.classList) box.classList.toggle('is-disabled', !!pendingSolidPowerSave);
+    if (hint) {
+      hint.textContent = pendingSolidPowerSave
+        ? '目前為純色省電模式；拖曳調整桿或點選預設即可自動切回毛玻璃並預覽。'
+        : '即時調整背景光暈、卡片透光率、模糊度與亮邊反光（拖曳時自動淡化背景遮罩方便預覽）。';
+    }
+    const presets = $('glassIntensityPresets');
+    if (presets && typeof presets.querySelectorAll === 'function') {
+      presets.querySelectorAll('[data-gint]').forEach((btn) => {
+        const v = parseInt(btn.dataset.gint, 10);
+        btn.classList.toggle('active', !pendingSolidPowerSave && v === pct);
+      });
+    }
+  }
+
   function closeSettingsModal() {
     $('settingsModal').classList.add('hidden');
-    // 取消設定時還原實際已儲存的時鐘大小、外觀主題與純色省電預覽
+    if (document.body && document.body.classList) document.body.classList.remove('is-tuning-glass');
+    // 取消設定時還原實際已儲存的時鐘大小、外觀主題、純色省電與毛玻璃強度預覽
     applyClockScaleVar(config.clockScale);
     syncClockScaleButtons(config.clockScale);
     applyTheme(config.themeMode, true);
+    applyGlassIntensity(config.glassIntensity);
     applySurfaceMode(config.solidPowerSave);
   }
 
@@ -4582,6 +4640,7 @@
     state.busActiveStopId = '';
     config.themeMode = normalizeThemeMode(pendingThemeMode);
     config.solidPowerSave = $('setSolidPowerSave') ? !!$('setSolidPowerSave').checked : !!pendingSolidPowerSave;
+    config.glassIntensity = normalizeGlassIntensity(pendingGlassIntensity);
     config.clockMode = pendingClockMode === 'analog' ? 'analog' : 'digital';
     config.digitalFace = DIGITAL_FACES.some((f) => f.id === pendingDigitalFace) ? pendingDigitalFace : 'modern';
     config.analogFace = ANALOG_FACES.some((f) => f.id === pendingAnalogFace) ? pendingAnalogFace : 'classic';
@@ -4611,6 +4670,7 @@
 
     if (state.currentChannelIdx >= config.ytChannels.length) state.currentChannelIdx = 0;
     applyTheme(config.themeMode, false);
+    applyGlassIntensity(config.glassIntensity);
     applySurfaceMode(config.solidPowerSave);
     applyClockAppearance();
     fitClockCardHeight();
@@ -5351,6 +5411,50 @@
       $('setSolidPowerSave').addEventListener('change', (e) => {
         pendingSolidPowerSave = !!e.target.checked;
         applySurfaceMode(pendingSolidPowerSave);
+        syncGlassIntensitySettingsUI();
+      });
+    }
+    if ($('setGlassIntensity')) {
+      let tuningTimer = null;
+      const enterGlassTunePreview = () => {
+        clearTimeout(tuningTimer);
+        if (document.body && document.body.classList) document.body.classList.add('is-tuning-glass');
+      };
+      const exitGlassTunePreviewSoon = () => {
+        clearTimeout(tuningTimer);
+        tuningTimer = setTimeout(() => {
+          if (document.body && document.body.classList) document.body.classList.remove('is-tuning-glass');
+        }, 450);
+      };
+      $('setGlassIntensity').addEventListener('pointerdown', enterGlassTunePreview);
+      $('setGlassIntensity').addEventListener('pointerup', exitGlassTunePreviewSoon);
+      $('setGlassIntensity').addEventListener('pointercancel', exitGlassTunePreviewSoon);
+      $('setGlassIntensity').addEventListener('change', exitGlassTunePreviewSoon);
+      $('setGlassIntensity').addEventListener('input', (e) => {
+        enterGlassTunePreview();
+        pendingGlassIntensity = normalizeGlassIntensity(parseInt(e.target.value, 10));
+        if (pendingSolidPowerSave && pendingGlassIntensity > 0) {
+          pendingSolidPowerSave = false;
+          if ($('setSolidPowerSave')) $('setSolidPowerSave').checked = false;
+          applySurfaceMode(false);
+        }
+        applyGlassIntensity(pendingGlassIntensity);
+        syncGlassIntensitySettingsUI();
+      });
+    }
+    if ($('glassIntensityPresets')) {
+      $('glassIntensityPresets').addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-gint]');
+        if (!btn) return;
+        const pct = normalizeGlassIntensity(parseInt(btn.dataset.gint, 10));
+        pendingGlassIntensity = pct;
+        if (pendingSolidPowerSave && pct > 0) {
+          pendingSolidPowerSave = false;
+          if ($('setSolidPowerSave')) $('setSolidPowerSave').checked = false;
+          applySurfaceMode(false);
+        }
+        applyGlassIntensity(pct);
+        syncGlassIntensitySettingsUI();
       });
     }
 
@@ -5582,8 +5686,9 @@
   function init() {
     if (initialized) return;
     initialized = true;
-    // Sync initial theme, surface mode & photo control labels
+    // Sync initial theme, surface mode, glass intensity & photo control labels
     applyTheme(config.themeMode, false);
+    applyGlassIntensity(config.glassIntensity);
     applySurfaceMode(config.solidPowerSave);
     if (window.matchMedia) {
       try {

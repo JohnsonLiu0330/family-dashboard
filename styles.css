@@ -41,6 +41,19 @@
   --clock-box-boost: 1;
   --right-top-pct: 70;
   --splitter-size: 12px;
+
+  /* 毛玻璃／液態玻璃強度動態變數（預設 75%，可於設定頁即時調整） */
+  --glass-blur: 24px;
+  --glass-sat: 168%;
+  --glass-glow: 0.86;
+  --glass-sheen-a: 0.14;
+  --glass-card-top-a: 0.41;
+  --glass-card-bot-a: 0.36;
+  --glass-card-light-top-a: 0.48;
+  --glass-card-light-bot-a: 0.41;
+  --glass-rim-outer-a: 0.29;
+  --glass-rim-top-a: 0.46;
+  --glass-rim-inner-a: 0.33;
 }
 
 *, *::before, *::after {
@@ -65,15 +78,8 @@ body {
   width: 100%;
   height: 100%;
   height: 100dvh;
+  position: relative;
   background-color: #060a11;
-  background-image:
-    radial-gradient(circle 420px at 16% 18%, rgba(56, 189, 248, 0.42) 0%, rgba(14, 165, 233, 0.14) 45%, transparent 72%),
-    radial-gradient(circle 460px at 84% 16%, rgba(251, 191, 36, 0.30) 0%, rgba(244, 114, 182, 0.12) 44%, transparent 72%),
-    radial-gradient(circle 380px at 34% 58%, rgba(129, 140, 248, 0.38) 0%, rgba(99, 102, 241, 0.12) 48%, transparent 74%),
-    radial-gradient(circle 440px at 78% 86%, rgba(45, 212, 191, 0.32) 0%, rgba(14, 116, 144, 0.12) 48%, transparent 72%),
-    radial-gradient(circle 360px at 12% 88%, rgba(168, 85, 247, 0.28) 0%, transparent 68%),
-    linear-gradient(135deg, #09111f 0%, #0b1020 48%, #070d18 100%);
-  background-repeat: no-repeat;
   color: var(--text-primary);
   font-family: var(--font-sans);
   overflow: hidden;
@@ -82,12 +88,31 @@ body {
   -webkit-user-select: none;
 }
 
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  opacity: var(--glass-glow, 0.86);
+  background-image:
+    radial-gradient(circle 440px at 14% 16%, rgba(56, 189, 248, 0.56) 0%, rgba(14, 165, 233, 0.20) 44%, transparent 72%),
+    radial-gradient(circle 460px at 86% 14%, rgba(251, 191, 36, 0.44) 0%, rgba(244, 114, 182, 0.18) 44%, transparent 72%),
+    radial-gradient(circle 420px at 34% 56%, rgba(129, 140, 248, 0.52) 0%, rgba(99, 102, 241, 0.18) 46%, transparent 74%),
+    radial-gradient(circle 460px at 78% 86%, rgba(45, 212, 191, 0.46) 0%, rgba(14, 116, 144, 0.16) 48%, transparent 72%),
+    radial-gradient(circle 380px at 10% 90%, rgba(192, 132, 252, 0.42) 0%, transparent 68%),
+    linear-gradient(135deg, #0b1526 0%, #10162b 48%, #091220 100%);
+  background-repeat: no-repeat;
+}
+
 .hidden {
   display: none !important;
 }
 
 /* ==================== MAIN 2-COLUMN RESIZABLE DASHBOARD ==================== */
 .dashboard {
+  position: relative;
+  z-index: 1;
   width: 100%;
   height: 100%;
   height: 100dvh;
@@ -239,16 +264,16 @@ body.is-resizing-h {
   white-space: nowrap;
 }
 
-/* ==================== SHARED CARD SURFACE (REFINED LIQUID GLASS) ==================== */
+/* ==================== SHARED CARD SURFACE (ADJUSTABLE LIQUID GLASS) ==================== */
 .card {
   background:
-    linear-gradient(145deg, rgba(255, 255, 255, 0.13) 0%, rgba(255, 255, 255, 0.04) 30%, rgba(255, 255, 255, 0.00) 58%, rgba(255, 255, 255, 0.03) 100%),
-    linear-gradient(180deg, rgba(20, 28, 42, 0.46) 0%, rgba(12, 18, 28, 0.38) 100%);
-  -webkit-backdrop-filter: blur(20px) saturate(165%);
-  backdrop-filter: blur(20px) saturate(165%);
-  border: 1px solid rgba(255, 255, 255, 0.20);
-  border-top-color: rgba(255, 255, 255, 0.38);
-  border-left-color: rgba(255, 255, 255, 0.26);
+    linear-gradient(145deg, rgba(255, 255, 255, var(--glass-sheen-a, 0.14)) 0%, rgba(255, 255, 255, 0.03) 30%, rgba(255, 255, 255, 0.00) 58%, rgba(255, 255, 255, 0.04) 100%),
+    linear-gradient(180deg, rgba(18, 26, 40, var(--glass-card-top-a, 0.41)) 0%, rgba(11, 17, 27, var(--glass-card-bot-a, 0.36)) 100%);
+  -webkit-backdrop-filter: blur(var(--glass-blur, 24px)) saturate(var(--glass-sat, 168%));
+  backdrop-filter: blur(var(--glass-blur, 24px)) saturate(var(--glass-sat, 168%));
+  border: 1px solid rgba(255, 255, 255, var(--glass-rim-outer-a, 0.29));
+  border-top-color: rgba(255, 255, 255, var(--glass-rim-top-a, 0.46));
+  border-left-color: rgba(255, 255, 255, var(--glass-rim-inner-a, 0.33));
   border-radius: 18px;
   padding: 12px 14px;
   display: flex;
@@ -256,9 +281,9 @@ body.is-resizing-h {
   min-width: 0;
   min-height: 0;
   box-shadow:
-    inset 0 1px 0 0 rgba(255, 255, 255, 0.36),
-    inset 1px 0 0 0 rgba(255, 255, 255, 0.12),
-    inset 0 0 0 1px rgba(255, 255, 255, 0.08),
+    inset 0 1px 0 0 rgba(255, 255, 255, var(--glass-rim-top-a, 0.46)),
+    inset 1px 0 0 0 rgba(255, 255, 255, 0.14),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.09),
     inset 0 -1px 0 0 rgba(0, 0, 0, 0.22),
     0 14px 36px rgba(0, 0, 0, 0.38),
     0 2px 6px rgba(0, 0, 0, 0.20);
@@ -4280,19 +4305,22 @@ body.is-resizing-h {
 
 :root[data-theme="light"] body {
   background-color: #dce6f4;
+}
+
+:root[data-theme="light"] body::before {
   background-image:
-    radial-gradient(circle 440px at 14% 16%, rgba(56, 189, 248, 0.44) 0%, rgba(125, 211, 252, 0.14) 48%, transparent 74%),
-    radial-gradient(circle 460px at 86% 14%, rgba(251, 191, 36, 0.32) 0%, rgba(253, 186, 116, 0.12) 48%, transparent 74%),
-    radial-gradient(circle 400px at 36% 60%, rgba(129, 140, 248, 0.34) 0%, transparent 72%),
-    radial-gradient(circle 440px at 80% 88%, rgba(45, 212, 191, 0.34) 0%, transparent 72%),
-    radial-gradient(circle 360px at 12% 88%, rgba(244, 114, 182, 0.24) 0%, transparent 70%),
+    radial-gradient(circle 460px at 14% 16%, rgba(56, 189, 248, 0.56) 0%, rgba(125, 211, 252, 0.20) 46%, transparent 74%),
+    radial-gradient(circle 460px at 86% 14%, rgba(251, 191, 36, 0.42) 0%, rgba(253, 186, 116, 0.16) 46%, transparent 74%),
+    radial-gradient(circle 420px at 36% 58%, rgba(129, 140, 248, 0.44) 0%, transparent 72%),
+    radial-gradient(circle 460px at 80% 88%, rgba(45, 212, 191, 0.44) 0%, transparent 72%),
+    radial-gradient(circle 380px at 12% 88%, rgba(244, 114, 182, 0.34) 0%, transparent 70%),
     linear-gradient(135deg, #e7eef8 0%, #e1eaf6 52%, #dbe5f3 100%);
 }
 
 :root[data-theme="light"] .card {
   background:
     linear-gradient(145deg, rgba(255, 255, 255, 0.68) 0%, rgba(255, 255, 255, 0.24) 34%, rgba(255, 255, 255, 0.06) 64%, rgba(255, 255, 255, 0.20) 100%),
-    linear-gradient(180deg, rgba(255, 255, 255, 0.56) 0%, rgba(244, 248, 255, 0.42) 100%);
+    linear-gradient(180deg, rgba(255, 255, 255, var(--glass-card-light-top-a, 0.48)) 0%, rgba(244, 248, 255, var(--glass-card-light-bot-a, 0.41)) 100%);
   border: 1px solid rgba(255, 255, 255, 0.82);
   border-top-color: rgba(255, 255, 255, 0.98);
   border-left-color: rgba(255, 255, 255, 0.90);
@@ -4623,11 +4651,33 @@ body.is-resizing-h {
   background: rgba(248, 250, 252, 0.97);
 }
 
-/* ==================== v2.15: SOLID POWER-SAVE & NIGHT PURE-BLACK OVERRIDES ==================== */
+/* ==================== v2.16: GLASS INTENSITY PREVIEW, SOLID POWER-SAVE & NIGHT OVERRIDES ==================== */
+body.is-tuning-glass #settingsModal {
+  background: rgba(4, 7, 11, 0.18);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+body.is-tuning-glass #settingsModal .modal-box {
+  opacity: 0.92;
+}
+
+.glass-intensity-box {
+  margin-top: 8px;
+}
+
+.glass-intensity-box.is-disabled {
+  opacity: 0.52;
+}
+
 :root[data-surface="solid"],
 :root[data-surface="solid"] body {
   background-color: var(--bg-root);
   background-image: none;
+}
+
+:root[data-surface="solid"] body::before {
+  display: none;
 }
 
 :root[data-surface="solid"] .card {
@@ -4708,6 +4758,11 @@ body.is-resizing-h {
 :root[data-night="1"] body {
   background-color: #000000 !important;
   background-image: none !important;
+}
+
+:root[data-night="1"] body::before {
+  display: none !important;
+  opacity: 0 !important;
 }
 
 :root[data-night="1"] .card,
