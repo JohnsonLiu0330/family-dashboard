@@ -12,7 +12,7 @@
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/svg+xml" href="./icon.svg" />
   <link rel="apple-touch-icon" href="./icon.svg" />
-  <link rel="stylesheet" href="./styles.css?v=20261226b" />
+  <link rel="stylesheet" href="./styles.css?v=20261229a" />
 </head>
 <body>
   <div id="app" class="dashboard">
@@ -127,7 +127,7 @@
 
       <div id="splitLeftWeather" class="splitter splitter-h" role="separator" aria-orientation="horizontal" aria-label="調整天氣與日曆高度比例" title="拖曳調整天氣與日曆高度，雙擊恢復預設" tabindex="0"><span class="splitter-grip"></span></div>
 
-      <!-- MONTHLY CALENDAR + 7-DAY FAMILY SCHEDULE CARD -->
+      <!-- PURE LARGE-FONT MONTHLY CALENDAR CARD -->
       <article id="calendarCard" class="card calendar-card">
         <header class="card-header cal-header">
           <div class="cal-month-nav">
@@ -146,21 +146,6 @@
           <span class="sun">日</span><span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span class="sat">六</span>
         </div>
         <div id="calGrid" class="cal-grid"></div>
-
-        <div class="divider cal-divider"></div>
-
-        <div class="events-section">
-          <div class="events-header">
-            <span id="eventsHeading" class="events-heading">未來 7 天家庭行程</span>
-            <div class="events-header-actions">
-              <button id="btnResetDayFilter" class="mini-pill hidden" type="button">顯示全部 7 天</button>
-              <button id="btnAddEvent" class="mini-pill cal-add-btn" type="button" title="新增家庭行程並同步手機提醒">＋ 新增行程</button>
-            </div>
-          </div>
-          <ul id="eventsList" class="events-list">
-            <li class="event-empty">正在整理近期行程…</li>
-          </ul>
-        </div>
       </article>
     </section>
 
@@ -292,14 +277,15 @@
 
       <div id="splitRightRows" class="splitter splitter-h" role="separator" aria-orientation="horizontal" aria-label="調整影音與新聞高度比例" title="拖曳調整高度，雙擊恢復預設" tabindex="0"><span class="splitter-grip"></span></div>
 
-      <!-- LIVE NEWS & BUS CARD -->
-      <article id="newsCard" class="card news-card">
+      <!-- LIVE INFO CARD: SCHEDULE / TAIWAN NEWS / INTL NEWS / BUS -->
+      <article id="newsCard" class="card news-card schedule-active">
         <header class="card-header news-header">
           <div class="news-title-group">
             <h2 class="card-title">即時資訊</h2>
             <div class="news-tabs" role="tablist">
-              <button id="newsTabTaiwan" class="news-tab active" role="tab" aria-selected="true" type="button">台灣焦點</button>
-              <button id="newsTabIntl" class="news-tab" role="tab" aria-selected="false" type="button">國際／財經科技</button>
+              <button id="newsTabSchedule" class="news-tab schedule-tab active" role="tab" aria-selected="true" type="button">行程</button>
+              <button id="newsTabTaiwan" class="news-tab" role="tab" aria-selected="false" type="button">台灣焦點</button>
+              <button id="newsTabIntl" class="news-tab" role="tab" aria-selected="false" type="button">國際</button>
               <button id="newsTabBus" class="news-tab bus-tab" role="tab" aria-selected="false" type="button">🚌 公車</button>
             </div>
           </div>
@@ -310,7 +296,20 @@
             </div>
           </div>
         </header>
-        <ul id="newsList" class="news-list" aria-live="polite">
+        <!-- UPCOMING 7-DAY FAMILY SCHEDULE -->
+        <div id="scheduleBlock" class="schedule-block" aria-label="未來 7 天家庭行程">
+          <div class="events-header">
+            <span id="eventsHeading" class="events-heading">未來 7 天家庭行程</span>
+            <div class="events-header-actions">
+              <button id="btnResetDayFilter" class="mini-pill hidden" type="button">顯示全部 7 天</button>
+              <button id="btnAddEvent" class="mini-pill cal-add-btn" type="button" title="新增家庭行程並同步手機提醒">＋ 新增行程</button>
+            </div>
+          </div>
+          <ul id="eventsList" class="events-list">
+            <li class="event-empty">正在整理近期行程…</li>
+          </ul>
+        </div>
+        <ul id="newsList" class="news-list hidden" aria-live="polite">
           <li class="news-skeleton">正在載入最新新聞重點…</li>
         </ul>
         <!-- REAL-TIME BUS SECTION -->
@@ -632,7 +631,7 @@
   <div id="settingsModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
     <div class="modal-box settings-modal-box">
       <header class="modal-header">
-        <h3>看板設定 <span class="version-badge">v2.13</span></h3>
+        <h3>看板設定 <span class="version-badge">v2.14</span></h3>
         <button id="btnCloseSettings" class="modal-close" type="button">✕</button>
       </header>
 
@@ -761,6 +760,10 @@
             <button id="btnSetThemeLight" class="chip-btn" type="button" data-theme-mode="light">☀️ 淺色模式</button>
           </div>
           <p id="themeModeHint" class="s-hint" style="margin-top: 6px;">跟隨 iPadOS 系統深淺色設定自動切換（夜間微光待機固定為深色護眼）。</p>
+          <label class="check-row" style="margin-top: 8px;">
+            <input id="setSolidPowerSave" type="checkbox" />
+            <span>純色省電模式（關閉微光暈與毛玻璃模糊，節省電量與 GPU 負荷）</span>
+          </label>
 
           <div class="divider" style="margin: 12px 0;"></div>
 
@@ -814,7 +817,7 @@
     </div>
   </div>
 
-  <script src="./holidays-tw.js?v=20261226b"></script>
-  <script src="./app.js?v=20261226b"></script>
+  <script src="./holidays-tw.js?v=20261229a"></script>
+  <script src="./app.js?v=20261229a"></script>
 </body>
 </html>

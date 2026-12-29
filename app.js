@@ -54,6 +54,7 @@
     favoritePhotos: [],         // 本機精選收藏（最多 300 筆）
     layoutVersion: 4,
     themeMode: 'system',        // 'system' | 'dark' | 'light'
+    solidPowerSave: false,      // true = 純色省電（關閉微光暈與毛玻璃模糊）
     clockMode: 'digital',       // 'digital' | 'analog'
     clockScale: 1.15,           // 0.80 - 1.50
     digitalFace: 'modern',      // 'modern' | 'flip' | 'led'
@@ -95,8 +96,8 @@
     busPickerTab: 'nearby',      // 'nearby' | 'stop' | 'route'
     busRouteDrill: null,         // { routeId, routeName, desc, goLabel, backLabel, goStops, backStops, dir }
 
-    // News
-    newsCategory: 'taiwan',      // 'taiwan' | 'intl' | 'bus'
+    // News & Live Info Tabs
+    newsCategory: 'schedule',    // 'schedule' | 'taiwan' | 'intl' | 'bus'
     newsPaused: false,
     newsModalOpen: false,
     newsRotateElapsed: 0,
@@ -249,6 +250,7 @@
       const validWatches = normalizeBusWatches(parsed.busWatches);
       const busMode = validWatches.length > 0 && parsed.busMode === 'watch' ? 'watch' : 'nearby';
       const themeMode = normalizeThemeMode(parsed.themeMode);
+      const solidPowerSave = !!parsed.solidPowerSave;
       const clockMode = parsed.clockMode === 'analog' ? 'analog' : 'digital';
       const clockScale = normalizeClockScale(parsed.clockScale);
       const digitalFace = DIGITAL_FACES.some((f) => f.id === parsed.digitalFace) ? parsed.digitalFace : 'modern';
@@ -263,6 +265,7 @@
         favoritePhotos: validFavorites,
         layoutVersion: 4,
         themeMode,
+        solidPowerSave,
         clockMode,
         clockScale,
         digitalFace,
@@ -357,6 +360,37 @@
     }
   }
 
+  function syncThemeColorMeta() {
+    if (typeof document.querySelector !== 'function') return;
+    const metaTheme = document.querySelector('meta[name="theme-color"]');
+    if (!metaTheme || typeof metaTheme.setAttribute !== 'function') return;
+    if (state.nightActive) {
+      metaTheme.setAttribute('content', '#000000');
+      return;
+    }
+    const eff = isLightThemeActive() ? 'light' : 'dark';
+    const isSolid = document.documentElement && document.documentElement.dataset && document.documentElement.dataset.surface === 'solid';
+    if (eff === 'light') {
+      metaTheme.setAttribute('content', isSolid ? '#e8eef5' : '#dfe8f3');
+    } else {
+      metaTheme.setAttribute('content', isSolid ? '#0b0f14' : '#080c12');
+    }
+  }
+
+  function applySurfaceMode(solidPowerSave = config.solidPowerSave) {
+    const isSolid = !!solidPowerSave;
+    const root = document.documentElement;
+    if (root) {
+      if (root.dataset) {
+        root.dataset.surface = isSolid ? 'solid' : 'glass';
+      } else if (typeof root.setAttribute === 'function') {
+        root.setAttribute('data-surface', isSolid ? 'solid' : 'glass');
+      }
+    }
+    syncThemeColorMeta();
+    return isSolid;
+  }
+
   function applyTheme(mode = config.themeMode, rebuildClock = true) {
     const normalized = normalizeThemeMode(mode);
     const effective = resolveEffectiveTheme(normalized);
@@ -371,12 +405,7 @@
       }
       if (root.style) root.style.colorScheme = effective;
     }
-    if (typeof document.querySelector === 'function') {
-      const metaTheme = document.querySelector('meta[name="theme-color"]');
-      if (metaTheme && typeof metaTheme.setAttribute === 'function') {
-        metaTheme.setAttribute('content', effective === 'light' ? '#e8eef5' : '#0b0f14');
-      }
-    }
+    syncThemeColorMeta();
     syncThemeToggleButton(normalized);
     if (rebuildClock && initialized && config.clockMode === 'analog') {
       applyClockAppearance();
@@ -2666,20 +2695,30 @@
     renderNewsList();
   }
 
+  const NEWS_ROTATE_TABS = ['schedule', 'taiwan', 'intl'];
+
   function renderNewsList() {
     const list = $('newsList');
+    const isSchedule = state.newsCategory === 'schedule';
     const isBus = state.newsCategory === 'bus';
     const items = state.newsItems[state.newsCategory] || [];
 
+    if ($('newsTabSchedule')) {
+      $('newsTabSchedule').classList.toggle('active', isSchedule);
+      $('newsTabSchedule').setAttribute('aria-selected', String(isSchedule));
+    }
     $('newsTabTaiwan').classList.toggle('active', state.newsCategory === 'taiwan');
     $('newsTabTaiwan').setAttribute('aria-selected', String(state.newsCategory === 'taiwan'));
     $('newsTabIntl').classList.toggle('active', state.newsCategory === 'intl');
     $('newsTabIntl').setAttribute('aria-selected', String(state.newsCategory === 'intl'));
     $('newsTabBus').classList.toggle('active', isBus);
     $('newsTabBus').setAttribute('aria-selected', String(isBus));
+    $('newsCard').classList.toggle('schedule-active', isSchedule);
     $('newsCard').classList.toggle('bus-active', isBus);
+    if ($('scheduleBlock')) $('scheduleBlock').classList.toggle('hidden', !isSchedule);
+    list.classList.toggle('hidden', isBus || isSchedule);
     $('busBlock').classList.toggle('hidden', !isBus);
-    if (isBus) return;
+    if (isBus || isSchedule) return;
 
     if (!items.length) {
       list.innerHTML = `<li class="news-skeleton">暫無新聞資料，點擊左上角 ↻ 重新整理或於設定連結 GAS API</li>`;
@@ -2731,7 +2770,8 @@
 
     if (state.newsRotateElapsed >= NEWS_ROTATE_MS) {
       state.newsRotateElapsed = 0;
-      state.newsCategory = state.newsCategory === 'taiwan' ? 'intl' : 'taiwan';
+      const idx = NEWS_ROTATE_TABS.indexOf(state.newsCategory);
+      state.newsCategory = NEWS_ROTATE_TABS[(idx + 1) % NEWS_ROTATE_TABS.length];
       renderNewsList();
     }
   }
@@ -2916,6 +2956,12 @@
       }
       renderCalendar();
       renderUpcomingEvents();
+      if (state.newsCategory !== 'schedule') {
+        state.newsCategory = 'schedule';
+        state.newsRotateElapsed = 0;
+        setBar($('newsRotateBar'), 0);
+        renderNewsList();
+      }
       closeAddEventModal();
       showResizeToast('✅ 已新增行程並同步手機提醒', 2400);
     } catch (err) {
@@ -3111,6 +3157,7 @@
     }
 
     $('calGrid').innerHTML = html;
+    syncCalendarCardMetrics();
     // click 事件統一委派於 bindEvents() 的 #calGrid
     if (state.nightActive) renderNightStandbyInfo();
   }
@@ -3745,6 +3792,12 @@
   function enterNightStandby() {
     if (state.nightActive) return;
     state.nightActive = true;
+    const root = document.documentElement;
+    if (root) {
+      if (root.dataset) root.dataset.night = '1';
+      else if (typeof root.setAttribute === 'function') root.setAttribute('data-night', '1');
+    }
+    syncThemeColorMeta();
     unmountYoutubeIframe();
     stopAllAlbumVideos();
     releasePhotoPreload();
@@ -3757,6 +3810,12 @@
   function exitNightStandby() {
     if (!state.nightActive) return;
     state.nightActive = false;
+    const root = document.documentElement;
+    if (root) {
+      if (root.dataset) delete root.dataset.night;
+      else if (typeof root.removeAttribute === 'function') root.removeAttribute('data-night');
+    }
+    syncThemeColorMeta();
     $('nightOverlay').classList.add('hidden');
     if (state.mediaMode === 'youtube' && !state.photoFullscreen) {
       mountYoutubeIframe();
@@ -3795,6 +3854,7 @@
   let pendingBusWatches = [];
   let editingYtIdx = -1;
   let pendingThemeMode = normalizeThemeMode(config.themeMode);
+  let pendingSolidPowerSave = !!config.solidPowerSave;
   let pendingClockMode = config.clockMode;
   let pendingDigitalFace = config.digitalFace;
   let pendingAnalogFace = config.analogFace;
@@ -4151,6 +4211,8 @@
     renderYtSettingsList();
 
     pendingThemeMode = normalizeThemeMode(config.themeMode);
+    pendingSolidPowerSave = !!config.solidPowerSave;
+    if ($('setSolidPowerSave')) $('setSolidPowerSave').checked = pendingSolidPowerSave;
     pendingClockMode = config.clockMode;
     pendingDigitalFace = config.digitalFace;
     pendingAnalogFace = config.analogFace;
@@ -4206,10 +4268,11 @@
 
   function closeSettingsModal() {
     $('settingsModal').classList.add('hidden');
-    // 取消設定時還原實際已儲存的時鐘大小與外觀主題預覽
+    // 取消設定時還原實際已儲存的時鐘大小、外觀主題與純色省電預覽
     applyClockScaleVar(config.clockScale);
     syncClockScaleButtons(config.clockScale);
     applyTheme(config.themeMode, true);
+    applySurfaceMode(config.solidPowerSave);
   }
 
   function switchSettingsTab(tabName) {
@@ -4518,6 +4581,7 @@
     state.busActiveWatchFilter = 'all';
     state.busActiveStopId = '';
     config.themeMode = normalizeThemeMode(pendingThemeMode);
+    config.solidPowerSave = $('setSolidPowerSave') ? !!$('setSolidPowerSave').checked : !!pendingSolidPowerSave;
     config.clockMode = pendingClockMode === 'analog' ? 'analog' : 'digital';
     config.digitalFace = DIGITAL_FACES.some((f) => f.id === pendingDigitalFace) ? pendingDigitalFace : 'modern';
     config.analogFace = ANALOG_FACES.some((f) => f.id === pendingAnalogFace) ? pendingAnalogFace : 'classic';
@@ -4547,6 +4611,7 @@
 
     if (state.currentChannelIdx >= config.ytChannels.length) state.currentChannelIdx = 0;
     applyTheme(config.themeMode, false);
+    applySurfaceMode(config.solidPowerSave);
     applyClockAppearance();
     fitClockCardHeight();
     renderChannelBar();
@@ -4617,6 +4682,29 @@
     }
   }
 
+  function syncCalendarCardMetrics() {
+    const calGrid = $('calGrid');
+    const calCard = $('calendarCard');
+    if (!calGrid || !calCard || typeof calGrid.getBoundingClientRect !== 'function') return;
+    const rect = calGrid.getBoundingClientRect();
+    if (!rect || rect.height <= 0 || rect.width <= 0) return;
+    const cellCount = calGrid.children ? calGrid.children.length : 42;
+    const rows = cellCount > 0 && cellCount <= 35 ? 5 : 6;
+    const gap = 4;
+    const cellH = Math.max(24, (rect.height - (rows - 1) * gap) / rows);
+    const cellW = Math.max(28, (rect.width - 6 * gap) / 7);
+    const dayPx = Math.round(Math.max(13, Math.min(28, cellH * 0.44, cellW * 0.48)));
+    const subPx = Math.round(Math.max(9, Math.min(13.5, dayPx * 0.50)));
+    const wdPx = Math.round(Math.max(11, Math.min(15.5, dayPx * 0.62)));
+    const titlePx = Math.round(Math.max(15, Math.min(21, dayPx * 0.85)));
+    if (calCard.style && typeof calCard.style.setProperty === 'function') {
+      calCard.style.setProperty('--cal-day-px', `${dayPx}px`);
+      calCard.style.setProperty('--cal-sub-px', `${subPx}px`);
+      calCard.style.setProperty('--cal-wd-px', `${wdPx}px`);
+      calCard.style.setProperty('--cal-title-px', `${titlePx}px`);
+    }
+  }
+
   function applyLayout() {
     config.layout = normalizeLayout(config.layout);
     const rootStyle = document.documentElement.style;
@@ -4634,6 +4722,7 @@
       colMedia.classList.toggle('is-compact', colMedia.getBoundingClientRect().width < 540);
     }
     syncClockCardMetrics();
+    syncCalendarCardMetrics();
   }
 
   function bindSplitter(id, configKey, axis, containerEl, labelFn) {
@@ -4845,7 +4934,7 @@
       $('colMedia'),
       (pct) => {
         const t = Math.round(pct);
-        return `影音相簿 ${t}% ｜ 新聞公車 ${100 - t}%`;
+        return `影音相簿 ${t}% ｜ 即時資訊 ${100 - t}%`;
       }
     );
   }
@@ -5074,7 +5163,15 @@
     });
     $('btnFsExit').addEventListener('click', closeFullscreenPhotoFrame);
 
-    // News controls
+    // News & Live Info tab controls
+    if ($('newsTabSchedule')) {
+      $('newsTabSchedule').addEventListener('click', () => {
+        state.newsCategory = 'schedule';
+        state.newsRotateElapsed = 0;
+        setBar($('newsRotateBar'), 0);
+        renderNewsList();
+      });
+    }
     $('newsTabTaiwan').addEventListener('click', () => {
       state.newsCategory = 'taiwan';
       state.newsRotateElapsed = 0;
@@ -5240,7 +5337,7 @@
     if ($('btnClockSmallerAnalog')) $('btnClockSmallerAnalog').addEventListener('click', () => adjustClockScale(-0.1));
     if ($('btnClockLargerAnalog')) $('btnClockLargerAnalog').addEventListener('click', () => adjustClockScale(0.1));
 
-    // Settings theme mode live preview selector
+    // Settings theme mode & solid power-save live preview selector
     if ($('themeModeGroup')) {
       $('themeModeGroup').addEventListener('click', (e) => {
         const btn = e.target.closest('[data-theme-mode]');
@@ -5248,6 +5345,12 @@
         pendingThemeMode = normalizeThemeMode(btn.dataset.themeMode);
         syncThemeSettingsUI();
         applyTheme(pendingThemeMode, true);
+      });
+    }
+    if ($('setSolidPowerSave')) {
+      $('setSolidPowerSave').addEventListener('change', (e) => {
+        pendingSolidPowerSave = !!e.target.checked;
+        applySurfaceMode(pendingSolidPowerSave);
       });
     }
 
@@ -5347,6 +5450,12 @@
         state.selectedDateKey = state.selectedDateKey === dk ? null : dk;
         renderCalendar();
         renderUpcomingEvents();
+        if (state.selectedDateKey && state.newsCategory !== 'schedule') {
+          state.newsCategory = 'schedule';
+          state.newsRotateElapsed = 0;
+          setBar($('newsRotateBar'), 0);
+          renderNewsList();
+        }
       });
     }
     if ($('eventsList')) {
@@ -5473,8 +5582,9 @@
   function init() {
     if (initialized) return;
     initialized = true;
-    // Sync initial theme & photo control labels
+    // Sync initial theme, surface mode & photo control labels
     applyTheme(config.themeMode, false);
+    applySurfaceMode(config.solidPowerSave);
     if (window.matchMedia) {
       try {
         systemThemeMq = window.matchMedia('(prefers-color-scheme: light)');
@@ -5503,6 +5613,7 @@
     renderChannelBar();
     renderCalendar();
     renderUpcomingEvents();
+    renderNewsList();
     renderBusWidget();
     applyClockAppearance();
     checkNightStandbySchedule();
