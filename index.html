@@ -12,7 +12,7 @@
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/svg+xml" href="./icon.svg" />
   <link rel="apple-touch-icon" href="./icon.svg" />
-  <link rel="stylesheet" href="./styles.css?v=20261230b" />
+  <link rel="stylesheet" href="./styles.css?v=20261231a" />
 </head>
 <body>
   <div id="app" class="dashboard">
@@ -26,11 +26,11 @@
             <span id="syncText">準備更新…</span>
           </div>
           <div class="utility-btns">
-            <button id="btnToggleTheme" class="util-btn" type="button" title="切換外觀主題（跟隨系統／深色／淺色）" aria-label="切換外觀主題">🌓</button>
-            <button id="btnToggleClockMode" class="util-btn" type="button" title="切換數位／類比時鐘">🕒</button>
-            <button id="btnRefreshNow" class="util-btn" type="button" title="立即更新全部資料">↻</button>
-            <button id="btnNightNow" class="util-btn" type="button" title="立即進入夜間微光時鐘">🌙</button>
-            <button id="btnSettings" class="util-btn" type="button" title="看板設定">⚙️</button>
+            <button id="btnToggleTheme" class="util-btn" type="button" title="切換外觀主題（跟隨系統／深色／淺色）" aria-label="切換外觀主題"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor" stroke="none"/></svg></button>
+            <button id="btnToggleClockMode" class="util-btn" type="button" title="切換數位／類比時鐘" aria-label="切換時鐘模式"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></button>
+            <button id="btnRefreshNow" class="util-btn" type="button" title="立即更新全部資料" aria-label="立即更新"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg></button>
+            <button id="btnNightNow" class="util-btn" type="button" title="立即進入夜間微光時鐘" aria-label="夜間待機"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a7 7 0 1 0 10.5 10.5z"/></svg></button>
+            <button id="btnSettings" class="util-btn" type="button" title="看板設定" aria-label="看板設定"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>
           </div>
         </div>
 
@@ -85,12 +85,12 @@
         <div class="weather-block">
           <div class="loc-pills">
             <button id="locPill0" class="loc-pill active" type="button">
-              <span class="loc-pin">📍</span>
+              <span class="loc-pin" aria-hidden="true"><svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-6-5.3-6-10a6 6 0 1 1 12 0c0 4.7-6 10-6 10z"/><circle cx="12" cy="11" r="2"/></svg></span>
               <span id="locName0" class="loc-name">定位中…</span>
               <span id="locTemp0" class="loc-temp">--°</span>
             </button>
             <button id="locPill1" class="loc-pill" type="button">
-              <span class="loc-pin">📌</span>
+              <span class="loc-pin" aria-hidden="true"><svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-6-5.3-6-10a6 6 0 1 1 12 0c0 4.7-6 10-6 10z"/><circle cx="12" cy="11" r="2"/></svg></span>
               <span id="locName1" class="loc-name">桃園龜山</span>
               <span id="locTemp1" class="loc-temp">--°</span>
             </button>
@@ -286,7 +286,7 @@
               <button id="newsTabSchedule" class="news-tab schedule-tab active" role="tab" aria-selected="true" type="button">行程</button>
               <button id="newsTabTaiwan" class="news-tab" role="tab" aria-selected="false" type="button">台灣焦點</button>
               <button id="newsTabIntl" class="news-tab" role="tab" aria-selected="false" type="button">國際</button>
-              <button id="newsTabBus" class="news-tab bus-tab" role="tab" aria-selected="false" type="button">🚌 公車</button>
+              <button id="newsTabBus" class="news-tab bus-tab" role="tab" aria-selected="false" type="button">公車</button>
             </div>
           </div>
           <div class="news-status-group">
@@ -631,7 +631,7 @@
   <div id="settingsModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
     <div class="modal-box settings-modal-box">
       <header class="modal-header">
-        <h3>看板設定 <span class="version-badge">v2.18</span></h3>
+        <h3>看板設定 <span class="version-badge">v2.19</span></h3>
         <button id="btnCloseSettings" class="modal-close" type="button">✕</button>
       </header>
 
@@ -779,6 +779,28 @@
             <span id="glassIntensityHint" class="s-hint">即時調整背景光暈、卡片透光率、模糊度與亮邊反光（拖曳時自動淡化背景遮罩方便預覽）。</span>
           </div>
 
+          <div class="clock-scale-box glass-bg-box">
+            <div class="clock-scale-head">
+              <span class="field-label" style="margin: 0;">白天模式背景圖片（方案 C 煙燻玻璃）</span>
+            </div>
+            <div id="glassBgPresets" class="glass-bg-presets">
+              <button class="mini-pill active" type="button" data-bg-preset="coast">霧藍山海</button>
+              <button class="mini-pill" type="button" data-bg-preset="dawn">暖光晨曦</button>
+              <button class="mini-pill" type="button" data-bg-preset="forest">森霧松青</button>
+              <button class="mini-pill" type="button" data-bg-preset="none">極簡無圖</button>
+            </div>
+            <div class="search-row" style="margin-top: 2px;">
+              <input id="inputGlassBgUrl" class="text-input" type="url" placeholder="貼上自訂圖片網址（https://...）" />
+              <button id="btnApplyGlassBgUrl" class="chip-btn accent" type="button">套用</button>
+            </div>
+            <div class="inline-actions" style="flex-wrap: wrap;">
+              <label class="chip-btn" for="inputGlassBgFile" style="cursor: pointer;">上傳本機圖片</label>
+              <input id="inputGlassBgFile" type="file" accept="image/*" class="hidden" />
+              <button id="btnClearGlassBg" class="chip-btn" type="button">恢復預設背景</button>
+            </div>
+            <span id="glassBgStatus" class="s-hint">內建高質感霧藍山海風景（零外部依賴）；自訂上傳圖片會自動壓縮儲存於本機。</span>
+          </div>
+
           <div class="divider" style="margin: 12px 0;"></div>
 
           <div class="s-section-title">時鐘模式與錶面樣式（類比指針為連續平滑移動）</div>
@@ -831,7 +853,7 @@
     </div>
   </div>
 
-  <script src="./holidays-tw.js?v=20261230b"></script>
-  <script src="./app.js?v=20261230b"></script>
+  <script src="./holidays-tw.js?v=20261231a"></script>
+  <script src="./app.js?v=20261231a"></script>
 </body>
 </html>

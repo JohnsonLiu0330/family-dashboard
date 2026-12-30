@@ -56,6 +56,8 @@
     themeMode: 'system',        // 'system' | 'dark' | 'light'
     solidPowerSave: false,      // true = 純色省電（關閉微光暈與毛玻璃模糊）
     glassIntensity: 75,         // 0–100（毛玻璃強度，step 5）
+    glassBgPreset: 'coast',     // 'coast' | 'dawn' | 'forest' | 'none' | 'custom'
+    glassBgCustomUrl: '',       // 自訂圖片 HTTPS URL 或壓縮後的 data URL
     clockMode: 'digital',       // 'digital' | 'analog'
     clockScale: 1.15,           // 0.80 - 1.50
     digitalFace: 'modern',      // 'modern' | 'flip' | 'led'
@@ -182,6 +184,72 @@
     return Math.round(clamped / 5) * 5;
   }
 
+  function normalizeGlassBgPreset(val) {
+    if (val === 'coast' || val === 'dawn' || val === 'forest' || val === 'none' || val === 'custom') {
+      return val;
+    }
+    return DEFAULT_CONFIG.glassBgPreset;
+  }
+
+  function sanitizeBgUrl(raw) {
+    const s = String(raw || '').trim();
+    if (!s) return '';
+    if (/^https?:\/\//i.test(s) || /^data:image\/(jpeg|jpg|png|webp);base64,/i.test(s)) {
+      return s;
+    }
+    return '';
+  }
+
+  // 內建零外部依賴風景背景（SVG data URI），供方案 C 煙燻玻璃白天模式即時折射
+  function buildLandscapeSvgDataUri(skyTop, skyMid, horizon, ridge1, ridge2, ridge3, waterTop, waterBot, sunColor) {
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 900" preserveAspectRatio="xMidYMid slice">
+      <defs>
+        <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="${skyTop}"/>
+          <stop offset="48%" stop-color="${skyMid}"/>
+          <stop offset="72%" stop-color="${horizon}"/>
+          <stop offset="100%" stop-color="${waterBot}"/>
+        </linearGradient>
+        <radialGradient id="sun" cx="62%" cy="54%" r="38%">
+          <stop offset="0%" stop-color="${sunColor}" stop-opacity="0.55"/>
+          <stop offset="55%" stop-color="${sunColor}" stop-opacity="0.14"/>
+          <stop offset="100%" stop-color="${sunColor}" stop-opacity="0"/>
+        </radialGradient>
+        <linearGradient id="water" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="${waterTop}"/>
+          <stop offset="100%" stop-color="${waterBot}"/>
+        </linearGradient>
+      </defs>
+      <rect width="1200" height="900" fill="url(#sky)"/>
+      <rect width="1200" height="900" fill="url(#sun)"/>
+      <path d="M0 500 Q180 410 380 468 T780 432 T1200 478 L1200 900 L0 900 Z" fill="${ridge1}" opacity="0.62"/>
+      <path d="M0 545 Q240 462 490 525 T940 482 T1200 526 L1200 900 L0 900 Z" fill="${ridge2}" opacity="0.72"/>
+      <path d="M0 598 Q220 538 460 582 T890 552 T1200 588 L1200 900 L0 900 Z" fill="${ridge3}" opacity="0.80"/>
+      <rect x="0" y="618" width="1200" height="282" fill="url(#water)" opacity="0.86"/>
+      <ellipse cx="744" cy="656" rx="220" ry="26" fill="${sunColor}" opacity="0.16"/>
+    </svg>`;
+    return `url("data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}")`;
+  }
+
+  const GLASS_BG_PRESETS = {
+    coast: {
+      label: '霧藍山海',
+      bg: () => buildLandscapeSvgDataUri('#354c66', '#56728c', '#c7b8a8', '#415770', '#314459', '#223142', '#344c63', '#1a2533', '#f2d2a9')
+    },
+    dawn: {
+      label: '暖光晨曦',
+      bg: () => buildLandscapeSvgDataUri('#4f4a57', '#8b6f6a', '#dfc09f', '#6b5352', '#523e42', '#382c32', '#5e4c4a', '#262026', '#fae0b8')
+    },
+    forest: {
+      label: '森霧松青',
+      bg: () => buildLandscapeSvgDataUri('#2f4247', '#4a6468', '#a9beb5', '#395253', '#2a3e40', '#1d2d2f', '#2f4547', '#152124', '#dbe8dc')
+    },
+    none: {
+      label: '極簡無圖',
+      bg: () => 'linear-gradient(150deg, #2b3847 0%, #1e2835 55%, #161e29 100%)'
+    }
+  };
+
   function fetchWithTimeout(url, timeoutMs = 20000) {
     if (typeof AbortController !== 'function') return fetch(url);
     const ctrl = new AbortController();
@@ -260,6 +328,8 @@
       const themeMode = normalizeThemeMode(parsed.themeMode);
       const solidPowerSave = !!parsed.solidPowerSave;
       const glassIntensity = normalizeGlassIntensity(parsed.glassIntensity);
+      const glassBgPreset = normalizeGlassBgPreset(parsed.glassBgPreset);
+      const glassBgCustomUrl = sanitizeBgUrl(parsed.glassBgCustomUrl);
       const clockMode = parsed.clockMode === 'analog' ? 'analog' : 'digital';
       const clockScale = normalizeClockScale(parsed.clockScale);
       const digitalFace = DIGITAL_FACES.some((f) => f.id === parsed.digitalFace) ? parsed.digitalFace : 'modern';
@@ -276,6 +346,8 @@
         themeMode,
         solidPowerSave,
         glassIntensity,
+        glassBgPreset,
+        glassBgCustomUrl,
         clockMode,
         clockScale,
         digitalFace,
@@ -353,20 +425,28 @@
     return resolveEffectiveTheme(config.themeMode) === 'light';
   }
 
+  const UI_ICONS = {
+    themeSystem: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor" stroke="none"/></svg>',
+    themeLight: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>',
+    themeDark: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a7 7 0 1 0 10.5 10.5z"/></svg>',
+    clockAnalog: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
+    clockDigital: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="18" height="12" rx="3"/><path d="M8 10v4M12 10v4M16 10v4"/></svg>'
+  };
+
   function syncThemeToggleButton(mode = config.themeMode) {
     const btn = $('btnToggleTheme');
     if (!btn) return;
     const m = normalizeThemeMode(mode);
     const eff = resolveEffectiveTheme(m);
     if (m === 'light') {
-      btn.textContent = '☀️';
-      btn.title = '外觀主題：淺色模式（點擊切換）';
+      btn.innerHTML = UI_ICONS.themeLight;
+      btn.title = '外觀主題：淺色模式／方案 C 煙燻玻璃（點擊切換）';
     } else if (m === 'dark') {
-      btn.textContent = '🌑';
-      btn.title = '外觀主題：深色模式（點擊切換）';
+      btn.innerHTML = UI_ICONS.themeDark;
+      btn.title = '外觀主題：深色模式／方案 A 黑曜石（點擊切換）';
     } else {
-      btn.textContent = '🌓';
-      btn.title = `外觀主題：跟隨系統（目前${eff === 'light' ? '淺色' : '深色'}，點擊切換）`;
+      btn.innerHTML = UI_ICONS.themeSystem;
+      btn.title = `外觀主題：跟隨系統（目前${eff === 'light' ? '白天方案 C' : '晚上方案 A'}，點擊切換）`;
     }
   }
 
@@ -379,12 +459,35 @@
       return;
     }
     const eff = isLightThemeActive() ? 'light' : 'dark';
-    const isSolid = document.documentElement && document.documentElement.dataset && document.documentElement.dataset.surface === 'solid';
     if (eff === 'light') {
-      metaTheme.setAttribute('content', isSolid ? '#e8eef5' : '#dfe8f3');
+      metaTheme.setAttribute('content', '#2b3a4a');
     } else {
-      metaTheme.setAttribute('content', isSolid ? '#0b0f14' : '#080c12');
+      metaTheme.setAttribute('content', '#121417');
     }
+  }
+
+  function applyGlassBackground(preset = config.glassBgPreset, customUrl = config.glassBgCustomUrl) {
+    const p = normalizeGlassBgPreset(preset);
+    const safeUrl = sanitizeBgUrl(customUrl);
+    const root = document.documentElement;
+    if (!root) return p;
+    const useCustom = p === 'custom' && !!safeUrl;
+    const finalPreset = useCustom ? 'custom' : (p === 'custom' ? 'coast' : p);
+    if (root.dataset) {
+      root.dataset.bgPreset = finalPreset;
+    } else if (typeof root.setAttribute === 'function') {
+      root.setAttribute('data-bg-preset', finalPreset);
+    }
+    if (root.style && typeof root.style.setProperty === 'function') {
+      if (useCustom) {
+        const escaped = safeUrl.replace(/"/g, '%22');
+        root.style.setProperty('--glass-bg-image', `url("${escaped}")`);
+      } else {
+        const def = GLASS_BG_PRESETS[finalPreset] || GLASS_BG_PRESETS.coast;
+        root.style.setProperty('--glass-bg-image', def.bg());
+      }
+    }
+    return finalPreset;
   }
 
   function applyGlassIntensity(val = config.glassIntensity) {
@@ -464,8 +567,9 @@
 
   function buildAnalogClockSvg(faceId, isNight = false) {
     const face = ANALOG_FACES.some((f) => f.id === faceId) ? faceId : 'classic';
-    const lightDial = !isNight && isLightThemeActive();
-    const uid = `${face}_${isNight ? 'n' : (lightDial ? 'l' : 'd')}`;
+    // 方案 C（白天煙燻玻璃）與方案 A（晚上黑曜石）皆採用深色質感錶面以維持高對比一致美感
+    const lightDial = false;
+    const uid = `${face}_${isNight ? 'n' : 'd'}`;
     let ticks = '';
     let dialExtra = '';
     let hands = '';
@@ -695,7 +799,7 @@
 
     const modeBtn = $('btnToggleClockMode');
     if (modeBtn) {
-      modeBtn.textContent = isAnalog ? '🔢' : '🕒';
+      modeBtn.innerHTML = isAnalog ? UI_ICONS.clockDigital : UI_ICONS.clockAnalog;
       modeBtn.title = isAnalog ? '切換為數位時鐘' : '切換為類比時鐘';
     }
 
@@ -3886,6 +3990,8 @@
   let pendingThemeMode = normalizeThemeMode(config.themeMode);
   let pendingSolidPowerSave = !!config.solidPowerSave;
   let pendingGlassIntensity = normalizeGlassIntensity(config.glassIntensity);
+  let pendingGlassBgPreset = normalizeGlassBgPreset(config.glassBgPreset);
+  let pendingGlassBgCustomUrl = sanitizeBgUrl(config.glassBgCustomUrl);
   let pendingClockMode = config.clockMode;
   let pendingDigitalFace = config.digitalFace;
   let pendingAnalogFace = config.analogFace;
@@ -4244,8 +4350,14 @@
     pendingThemeMode = normalizeThemeMode(config.themeMode);
     pendingSolidPowerSave = !!config.solidPowerSave;
     pendingGlassIntensity = normalizeGlassIntensity(config.glassIntensity);
+    pendingGlassBgPreset = normalizeGlassBgPreset(config.glassBgPreset);
+    pendingGlassBgCustomUrl = sanitizeBgUrl(config.glassBgCustomUrl);
     if ($('setSolidPowerSave')) $('setSolidPowerSave').checked = pendingSolidPowerSave;
+    if ($('inputGlassBgUrl')) {
+      $('inputGlassBgUrl').value = /^https?:\/\//i.test(pendingGlassBgCustomUrl) ? pendingGlassBgCustomUrl : '';
+    }
     syncGlassIntensitySettingsUI();
+    syncGlassBgSettingsUI();
     pendingClockMode = config.clockMode;
     pendingDigitalFace = config.digitalFace;
     pendingAnalogFace = config.analogFace;
@@ -4340,14 +4452,38 @@
     }
   }
 
+  function syncGlassBgSettingsUI(statusMsg = '') {
+    const presetsEl = $('glassBgPresets');
+    if (presetsEl && typeof presetsEl.querySelectorAll === 'function') {
+      presetsEl.querySelectorAll('[data-bg-preset]').forEach((btn) => {
+        btn.classList.toggle('active', btn.dataset.bgPreset === pendingGlassBgPreset);
+      });
+    }
+    const statusEl = $('glassBgStatus');
+    if (statusEl) {
+      if (statusMsg) {
+        statusEl.textContent = statusMsg;
+      } else if (pendingGlassBgPreset === 'custom' && pendingGlassBgCustomUrl) {
+        const isData = pendingGlassBgCustomUrl.startsWith('data:image/');
+        statusEl.textContent = isData
+          ? '目前使用：本機上傳圖片（已壓縮儲存於本機）。'
+          : '目前使用：自訂圖片網址。';
+      } else {
+        const def = GLASS_BG_PRESETS[pendingGlassBgPreset] || GLASS_BG_PRESETS.coast;
+        statusEl.textContent = `目前使用：內建「${def.label}」（白天／方案 C 模式顯示；點下方可改自訂圖片）。`;
+      }
+    }
+  }
+
   function closeSettingsModal() {
     $('settingsModal').classList.add('hidden');
     if (document.body && document.body.classList) document.body.classList.remove('is-tuning-glass');
-    // 取消設定時還原實際已儲存的時鐘大小、外觀主題、純色省電與毛玻璃強度預覽
+    // 取消設定時還原實際已儲存的時鐘大小、外觀主題、純色省電、毛玻璃強度與背景圖片預覽
     applyClockScaleVar(config.clockScale);
     syncClockScaleButtons(config.clockScale);
     applyTheme(config.themeMode, true);
     applyGlassIntensity(config.glassIntensity);
+    applyGlassBackground(config.glassBgPreset, config.glassBgCustomUrl);
     applySurfaceMode(config.solidPowerSave);
   }
 
@@ -4474,11 +4610,38 @@
           <div class="yt-setting-meta">${escapeHtml(formatYtTypeLabel(ch.type))} · ${escapeHtml(ch.value)}</div>
         </div>
         <div class="yt-setting-actions">
+          <button class="mini-pill" data-move-yt-up="${idx}" type="button" title="往上移" aria-label="上移" ${idx === 0 ? 'disabled' : ''}>↑</button>
+          <button class="mini-pill" data-move-yt-down="${idx}" type="button" title="往下移" aria-label="下移" ${idx >= pendingChannels.length - 1 ? 'disabled' : ''}>↓</button>
           <button class="mini-pill" data-edit-yt="${idx}" type="button">修改</button>
           <button class="mini-pill" data-del-yt="${idx}" type="button" ${pendingChannels.length <= 1 ? 'disabled' : ''}>刪除</button>
         </div>
       </li>
     `).join('');
+
+    const swapChannels = (fromIdx, toIdx) => {
+      if (toIdx < 0 || toIdx >= pendingChannels.length) return;
+      const tmp = pendingChannels[fromIdx];
+      pendingChannels[fromIdx] = pendingChannels[toIdx];
+      pendingChannels[toIdx] = tmp;
+      if (editingYtIdx === fromIdx) editingYtIdx = toIdx;
+      else if (editingYtIdx === toIdx) editingYtIdx = fromIdx;
+      setYtEditorFeedback('已調整頻道順序，按右下角「儲存設定並更新」即套用。');
+      renderYtSettingsList();
+    };
+
+    ul.querySelectorAll('[data-move-yt-up]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const idx = parseInt(btn.dataset.moveYtUp, 10);
+        swapChannels(idx, idx - 1);
+      });
+    });
+
+    ul.querySelectorAll('[data-move-yt-down]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const idx = parseInt(btn.dataset.moveYtDown, 10);
+        swapChannels(idx, idx + 1);
+      });
+    });
 
     ul.querySelectorAll('[data-edit-yt]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -4659,11 +4822,18 @@
     config.themeMode = normalizeThemeMode(pendingThemeMode);
     config.solidPowerSave = $('setSolidPowerSave') ? !!$('setSolidPowerSave').checked : !!pendingSolidPowerSave;
     config.glassIntensity = normalizeGlassIntensity(pendingGlassIntensity);
+    config.glassBgPreset = normalizeGlassBgPreset(pendingGlassBgPreset);
+    config.glassBgCustomUrl = sanitizeBgUrl(pendingGlassBgCustomUrl);
     config.clockMode = pendingClockMode === 'analog' ? 'analog' : 'digital';
     config.digitalFace = DIGITAL_FACES.some((f) => f.id === pendingDigitalFace) ? pendingDigitalFace : 'modern';
     config.analogFace = ANALOG_FACES.some((f) => f.id === pendingAnalogFace) ? pendingAnalogFace : 'classic';
     config.clockScale = normalizeClockScale(pendingClockScale);
+    const prevActiveCh = !state.customChannel ? config.ytChannels[state.currentChannelIdx] : null;
     config.ytChannels = (pendingChannels.length ? pendingChannels : structuredCloneSafe(DEFAULT_CHANNELS)).slice(0, MAX_YT_CHANNELS);
+    if (prevActiveCh) {
+      const matchedIdx = config.ytChannels.findIndex((c) => c.id === prevActiveCh.id || (c.value && c.value === prevActiveCh.value));
+      state.currentChannelIdx = matchedIdx >= 0 ? matchedIdx : 0;
+    }
     config.nightEnabled = $('setNightEnabled').checked;
     config.nightStart = $('setNightStart').value || '23:00';
     config.nightEnd = $('setNightEnd').value || '06:30';
@@ -4689,6 +4859,7 @@
     if (state.currentChannelIdx >= config.ytChannels.length) state.currentChannelIdx = 0;
     applyTheme(config.themeMode, false);
     applyGlassIntensity(config.glassIntensity);
+    applyGlassBackground(config.glassBgPreset, config.glassBgCustomUrl);
     applySurfaceMode(config.solidPowerSave);
     applyClockAppearance();
     fitClockCardHeight();
@@ -5475,6 +5646,77 @@
         syncGlassIntensitySettingsUI();
       });
     }
+    if ($('glassBgPresets')) {
+      $('glassBgPresets').addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-bg-preset]');
+        if (!btn) return;
+        pendingGlassBgPreset = normalizeGlassBgPreset(btn.dataset.bgPreset);
+        applyGlassBackground(pendingGlassBgPreset, pendingGlassBgCustomUrl);
+        syncGlassBgSettingsUI();
+      });
+    }
+    if ($('btnApplyGlassBgUrl')) {
+      $('btnApplyGlassBgUrl').addEventListener('click', () => {
+        const raw = $('inputGlassBgUrl') ? $('inputGlassBgUrl').value.trim() : '';
+        if (!/^https?:\/\//i.test(raw)) {
+          syncGlassBgSettingsUI('請輸入正確的 https:// 或 http:// 圖片網址。');
+          return;
+        }
+        pendingGlassBgCustomUrl = raw;
+        pendingGlassBgPreset = 'custom';
+        applyGlassBackground(pendingGlassBgPreset, pendingGlassBgCustomUrl);
+        syncGlassBgSettingsUI('已套用自訂圖片網址，按右下角「儲存設定並更新」即保存。');
+      });
+    }
+    if ($('inputGlassBgFile')) {
+      $('inputGlassBgFile').addEventListener('change', (e) => {
+        const file = e.target && e.target.files && e.target.files[0];
+        if (!file) return;
+        if (!file.type || !file.type.startsWith('image/')) {
+          syncGlassBgSettingsUI('請選擇圖片檔案（JPG / PNG / WebP）。');
+          return;
+        }
+        syncGlassBgSettingsUI('正在壓縮圖片以節省儲存空間…');
+        const reader = new FileReader();
+        reader.onload = () => {
+          const img = new Image();
+          img.onload = () => {
+            try {
+              const maxW = 1280;
+              const scale = img.width > maxW ? (maxW / img.width) : 1;
+              const w = Math.max(1, Math.round(img.width * scale));
+              const h = Math.max(1, Math.round(img.height * scale));
+              const canvas = document.createElement('canvas');
+              canvas.width = w;
+              canvas.height = h;
+              const ctx = canvas.getContext('2d');
+              ctx.drawImage(img, 0, 0, w, h);
+              const compressed = canvas.toDataURL('image/jpeg', 0.78);
+              pendingGlassBgCustomUrl = compressed;
+              pendingGlassBgPreset = 'custom';
+              applyGlassBackground(pendingGlassBgPreset, pendingGlassBgCustomUrl);
+              syncGlassBgSettingsUI(`已載入圖片（${w}×${h}），按右下角「儲存設定並更新」即保存。`);
+            } catch {
+              syncGlassBgSettingsUI('圖片處理失敗，請改用較小檔案或貼上圖片網址。');
+            }
+          };
+          img.onerror = () => syncGlassBgSettingsUI('無法讀取這張圖片，請換一張試試。');
+          img.src = String(reader.result || '');
+        };
+        reader.onerror = () => syncGlassBgSettingsUI('檔案讀取失敗。');
+        reader.readAsDataURL(file);
+        e.target.value = '';
+      });
+    }
+    if ($('btnClearGlassBg')) {
+      $('btnClearGlassBg').addEventListener('click', () => {
+        pendingGlassBgCustomUrl = '';
+        pendingGlassBgPreset = 'coast';
+        if ($('inputGlassBgUrl')) $('inputGlassBgUrl').value = '';
+        applyGlassBackground(pendingGlassBgPreset, '');
+        syncGlassBgSettingsUI('已恢復預設「霧藍山海」背景，按右下角「儲存設定並更新」即保存。');
+      });
+    }
 
     // Settings clock mode picker buttons
     if ($('btnSetClockDigital')) {
@@ -5704,9 +5946,10 @@
   function init() {
     if (initialized) return;
     initialized = true;
-    // Sync initial theme, surface mode, glass intensity & photo control labels
+    // Sync initial theme, surface mode, glass intensity, background & photo control labels
     applyTheme(config.themeMode, false);
     applyGlassIntensity(config.glassIntensity);
+    applyGlassBackground(config.glassBgPreset, config.glassBgCustomUrl);
     applySurfaceMode(config.solidPowerSave);
     if (window.matchMedia) {
       try {

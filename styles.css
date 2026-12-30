@@ -5051,6 +5051,529 @@ body.is-resizing-h {
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.92), 0 2px 6px rgba(15, 23, 42, 0.04);
 }
 
+/* ==================== v2.19: TASTE SKILL 2.6 — DAY OPTION C (SMOKED GLASS) & NIGHT OPTION A (WARM OBSIDIAN) ==================== */
+/* 共通去雜訊原則：單色圖示、去盒中盒多餘邊框、去霓虹紫青發光、改用留白與 1px 髮絲分隔線 */
+.clock-card {
+  background-image: none;
+}
+
+.clock-sec {
+  padding: 0;
+  margin-left: 4px;
+  border-radius: 0;
+  background: transparent;
+  border: none;
+  transform: none;
+  color: var(--text-muted);
+  font-weight: 500;
+}
+
+.w-metric {
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+  border: none;
+  box-shadow: none;
+}
+
+.forecast-item {
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+  padding: 6px 4px 2px;
+}
+
+.forecast-grid {
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  padding-top: 6px;
+}
+
+.cal-cell {
+  background: transparent;
+  border: 1px solid transparent;
+  box-shadow: none;
+  border-radius: 10px;
+}
+
+.cal-cell:hover {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.news-item,
+.event-item,
+.bus-row {
+  background: transparent;
+  border: none;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.075);
+  border-radius: 0;
+  box-shadow: none;
+  padding: 7px 6px;
+}
+
+.news-item:last-child,
+.event-item:last-child,
+.bus-row:last-child {
+  border-bottom: none;
+}
+
+.news-item:hover,
+.news-item:active,
+.event-item.is-family:hover {
+  background: rgba(255, 255, 255, 0.045);
+  border-radius: 8px;
+}
+
+.event-item.is-highlighted {
+  border-left: 2.5px solid transparent;
+  border-radius: 6px;
+  padding-left: 8px;
+}
+
+.news-tabs {
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  padding: 0;
+  gap: 6px;
+}
+
+.news-tab {
+  border-radius: 999px;
+  padding: 0 11px;
+  border: 1px solid transparent;
+  color: var(--text-secondary);
+}
+
+.news-tab.active,
+.news-tab.schedule-tab.active,
+.news-tab.bus-tab.active {
+  background: rgba(229, 169, 76, 0.14);
+  border-color: rgba(229, 169, 76, 0.36);
+  color: #f2c16b;
+  box-shadow: none;
+}
+
+.ch-btn {
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: none;
+}
+
+.ch-btn.active {
+  background: rgba(229, 169, 76, 0.16);
+  border-color: rgba(229, 169, 76, 0.45);
+  color: #f2c16b;
+  box-shadow: none;
+}
+
+.util-btn {
+  color: var(--text-secondary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.util-btn svg {
+  display: block;
+  flex-shrink: 0;
+}
+
+.loc-pin {
+  display: inline-flex;
+  align-items: center;
+  color: var(--text-muted);
+}
+
+/* 晚上＝方案 A：Warm Obsidian Minimal（沉穩霧面黑曜石、單一暖光向、零紫青霓虹） */
+:root[data-theme="dark"] {
+  --bg-root: #121417;
+  --accent-amber: #e5a94c;
+  --accent-amber-soft: rgba(229, 169, 76, 0.15);
+  --text-primary: #eceff4;
+  --text-secondary: #a1aab6;
+  --text-muted: #6c7583;
+}
+
+:root[data-theme="dark"] body {
+  background-color: #121417;
+}
+
+:root[data-theme="dark"] body::before {
+  opacity: 1;
+  background-image:
+    radial-gradient(ellipse 92% 76% at 10% 6%, rgba(229, 169, 76, 0.065) 0%, transparent 56%),
+    radial-gradient(ellipse 70% 60% at 88% 92%, rgba(148, 163, 184, 0.045) 0%, transparent 60%),
+    linear-gradient(155deg, #171a1f 0%, #121417 52%, #0e1013 100%);
+}
+
+:root[data-theme="dark"] .card {
+  background:
+    linear-gradient(180deg, rgba(24, 27, 32, 0.88) 0%, rgba(19, 22, 26, 0.90) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.085);
+  border-top-color: rgba(255, 255, 255, 0.13);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.06),
+    0 8px 24px -8px rgba(0, 0, 0, 0.45);
+}
+
+:root[data-theme="dark"] .cal-cell.today {
+  background: rgba(229, 169, 76, 0.16);
+  border-color: rgba(229, 169, 76, 0.52);
+  box-shadow: none;
+}
+
+:root[data-theme="dark"] .cal-cell.today .cal-day-num {
+  color: #e5a94c;
+}
+
+/* 白天＝方案 C：Architectural Smoked Glass（自訂／內建山海風景＋通透煙燻霧面玻璃＋香檳金點綴） */
+:root[data-theme="light"] {
+  color-scheme: dark;
+  --bg-root: #1e2936;
+  --bg-card: #1a2431;
+  --bg-elevated: rgba(255, 255, 255, 0.09);
+  --bg-elevated-hover: rgba(255, 255, 255, 0.15);
+  --border-subtle: rgba(255, 255, 255, 0.14);
+  --border-strong: rgba(255, 255, 255, 0.24);
+
+  --text-primary: #f4f6fa;
+  --text-secondary: rgba(226, 232, 240, 0.80);
+  --text-muted: rgba(203, 213, 225, 0.60);
+
+  --accent-amber: #f2c16b;
+  --accent-amber-soft: rgba(242, 193, 107, 0.18);
+  --accent-blue: #93c5fd;
+  --accent-blue-soft: rgba(147, 197, 253, 0.16);
+  --accent-coral: #fca5a5;
+  --accent-coral-soft: rgba(248, 113, 113, 0.18);
+  --accent-green: #86efac;
+  --accent-green-soft: rgba(74, 222, 128, 0.16);
+  --accent-orange: #fdba74;
+}
+
+:root[data-theme="light"] body {
+  background-color: #1e2936;
+}
+
+:root[data-theme="light"] body::before {
+  opacity: 1;
+  background-image:
+    linear-gradient(180deg, rgba(16, 24, 36, 0.14) 0%, rgba(12, 18, 28, 0.30) 100%),
+    var(--glass-bg-image, linear-gradient(150deg, #354c66 0%, #56728c 55%, #1a2533 100%));
+  background-size: cover, cover;
+  background-position: center, center;
+  background-repeat: no-repeat, no-repeat;
+}
+
+:root[data-theme="light"] .card {
+  background:
+    linear-gradient(145deg, rgba(255, 255, 255, calc(var(--glass-sheen-a, 0.14) * 0.9)) 0%, rgba(255, 255, 255, 0.03) 34%, transparent 66%),
+    linear-gradient(180deg, rgba(22, 32, 46, var(--glass-card-top-a, 0.42)) 0%, rgba(14, 21, 32, var(--glass-card-bot-a, 0.34)) 100%);
+  -webkit-backdrop-filter: blur(var(--glass-blur, 24px)) saturate(var(--glass-sat, 168%));
+  backdrop-filter: blur(var(--glass-blur, 24px)) saturate(var(--glass-sat, 168%));
+  border: 1px solid rgba(255, 255, 255, var(--glass-rim-outer-a, 0.26));
+  border-top-color: rgba(255, 255, 255, var(--glass-rim-top-a, 0.48));
+  border-left-color: rgba(255, 255, 255, var(--glass-rim-inner-a, 0.32));
+  box-shadow:
+    inset 0 1px 0 0 rgba(255, 255, 255, var(--glass-rim-top-a, 0.44)),
+    inset 1px 0 0 0 rgba(255, 255, 255, 0.16),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.08),
+    0 14px 36px -8px rgba(8, 14, 24, 0.42);
+}
+
+:root[data-theme="light"] .clock-card {
+  background-image:
+    linear-gradient(145deg, rgba(255, 255, 255, calc(var(--glass-sheen-a, 0.14) * 0.9)) 0%, rgba(255, 255, 255, 0.03) 34%, transparent 66%),
+    linear-gradient(180deg, rgba(22, 32, 46, var(--glass-card-top-a, 0.42)) 0%, rgba(14, 21, 32, var(--glass-card-bot-a, 0.34)) 100%);
+}
+
+:root[data-theme="light"] .clock-hm,
+:root[data-theme="light"] .w-temp,
+:root[data-theme="light"] .clock-face-preview-dig,
+:root[data-theme="light"] .nm-title {
+  color: #f4f6fa;
+  text-shadow: 0 2px 12px rgba(0, 0, 0, 0.25);
+}
+
+:root[data-theme="light"] .clock-sec {
+  background: transparent;
+  border: none;
+  color: rgba(226, 232, 240, 0.65);
+}
+
+:root[data-theme="light"] .utility-btns {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.16);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+
+:root[data-theme="light"] .util-btn {
+  color: rgba(241, 245, 249, 0.84);
+}
+
+:root[data-theme="light"] .util-btn:hover {
+  background: rgba(255, 255, 255, 0.18);
+  color: #ffffff;
+}
+
+:root[data-theme="light"] .mode-switch {
+  background: rgba(0, 0, 0, 0.22);
+  border-color: rgba(255, 255, 255, 0.14);
+}
+
+:root[data-theme="light"] .mode-btn.active {
+  background: rgba(255, 255, 255, 0.18);
+  color: #f8fafc;
+}
+
+:root[data-theme="light"] .mini-pill,
+:root[data-theme="light"] .meta-pill,
+:root[data-theme="light"] .clock-face-chip,
+:root[data-theme="light"] .clock-size-btn,
+:root[data-theme="light"] .loc-pill,
+:root[data-theme="light"] .bus-mode-pill,
+:root[data-theme="light"] .bus-stop-chip,
+:root[data-theme="light"] .bus-watch-row,
+:root[data-theme="light"] .bus-pick-row,
+:root[data-theme="light"] .fav-row,
+:root[data-theme="light"] .yt-editor-box,
+:root[data-theme="light"] .clock-face-card,
+:root[data-theme="light"] .clock-scale-box,
+:root[data-theme="light"] .current-loc2-box,
+:root[data-theme="light"] .info-callout {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.14);
+  color: #e2e8f0;
+}
+
+:root[data-theme="light"] .loc-pill.active {
+  background: rgba(255, 255, 255, 0.18);
+  border-color: rgba(242, 193, 107, 0.56);
+  color: #ffffff;
+  box-shadow: none;
+}
+
+:root[data-theme="light"] .w-metric {
+  background: transparent;
+  border: none;
+  box-shadow: none;
+}
+
+:root[data-theme="light"] .w-metric-val {
+  color: #bae6fd;
+}
+
+:root[data-theme="light"] .fc-rain {
+  color: #7dd3fc;
+}
+
+:root[data-theme="light"] .aqi-badge {
+  color: #86efac;
+  background: rgba(74, 222, 128, 0.16);
+}
+
+:root[data-theme="light"] .forecast-item {
+  background: transparent;
+  border: none;
+  box-shadow: none;
+}
+
+:root[data-theme="light"] .cal-weekdays .sun { color: #fca5a5; }
+:root[data-theme="light"] .cal-weekdays .sat { color: #93c5fd; }
+
+:root[data-theme="light"] .cal-cell {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+}
+
+:root[data-theme="light"] .cal-cell.weekend .cal-day-num {
+  color: #cbd5e1;
+}
+
+:root[data-theme="light"] .cal-cell.is-holiday .cal-day-num,
+:root[data-theme="light"] .cal-cell.is-holiday .cal-day-sub {
+  color: #fca5a5;
+}
+
+:root[data-theme="light"] .cal-cell.today {
+  background: rgba(242, 193, 107, 0.24);
+  border-color: rgba(242, 193, 107, 0.72);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28);
+}
+
+:root[data-theme="light"] .cal-cell.today .cal-day-num {
+  color: #fef3c7;
+}
+
+:root[data-theme="light"] .cal-cell:hover {
+  background: rgba(255, 255, 255, 0.10);
+}
+
+:root[data-theme="light"] .news-tabs {
+  background: transparent;
+  border: none;
+  box-shadow: none;
+}
+
+:root[data-theme="light"] .news-tab {
+  color: rgba(226, 232, 240, 0.74);
+}
+
+:root[data-theme="light"] .news-tab.active,
+:root[data-theme="light"] .news-tab.schedule-tab.active,
+:root[data-theme="light"] .news-tab.bus-tab.active {
+  background: rgba(242, 193, 107, 0.20);
+  border-color: rgba(242, 193, 107, 0.50);
+  color: #fef3c7;
+  box-shadow: none;
+}
+
+:root[data-theme="light"] .news-item,
+:root[data-theme="light"] .event-item,
+:root[data-theme="light"] .bus-row {
+  background: transparent;
+  border: none;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.11);
+  border-radius: 0;
+  box-shadow: none;
+}
+
+:root[data-theme="light"] .news-item:last-child,
+:root[data-theme="light"] .event-item:last-child,
+:root[data-theme="light"] .bus-row:last-child {
+  border-bottom: none;
+}
+
+:root[data-theme="light"] .news-item:hover,
+:root[data-theme="light"] .news-item:active,
+:root[data-theme="light"] .event-item.is-family:hover {
+  background: rgba(255, 255, 255, 0.08);
+  border-radius: 8px;
+}
+
+:root[data-theme="light"] .event-item.is-highlighted .event-title {
+  color: #f8fafc;
+}
+
+:root[data-theme="light"] .ch-btn {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.14);
+  color: rgba(226, 232, 240, 0.86);
+  box-shadow: none;
+}
+
+:root[data-theme="light"] .ch-btn.active {
+  background: rgba(242, 193, 107, 0.22);
+  border-color: rgba(242, 193, 107, 0.56);
+  color: #fef3c7;
+}
+
+:root[data-theme="light"] .yt-search-input,
+:root[data-theme="light"] .text-input,
+:root[data-theme="light"] .bus-watch-filter {
+  background: rgba(15, 23, 34, 0.52);
+  color: #f1f5f9;
+  border-color: rgba(255, 255, 255, 0.18);
+}
+
+:root[data-theme="light"] .modal-box {
+  background: rgba(18, 26, 38, 0.84);
+  -webkit-backdrop-filter: blur(24px) saturate(160%);
+  backdrop-filter: blur(24px) saturate(160%);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  color: #f4f6fa;
+}
+
+:root[data-theme="light"] .version-badge,
+:root[data-theme="light"] .s-hint code {
+  background: rgba(255, 255, 255, 0.12);
+  color: #e2e8f0;
+}
+
+:root[data-theme="light"] .check-row input[type="checkbox"] {
+  background: rgba(255, 255, 255, 0.12);
+  border-color: rgba(255, 255, 255, 0.42);
+}
+
+:root[data-theme="light"] .check-row input[type="checkbox"]:checked::after {
+  background: #141c27;
+}
+
+:root[data-theme="light"] .clock-scale-slider {
+  background: linear-gradient(
+    90deg,
+    var(--accent-amber) 0%,
+    var(--accent-amber) var(--range-pct, 50%),
+    rgba(255, 255, 255, 0.22) var(--range-pct, 50%),
+    rgba(255, 255, 255, 0.22) 100%
+  );
+}
+
+:root[data-theme="light"] .yt-search-overlay {
+  background: rgba(16, 24, 36, 0.94);
+}
+
+:root[data-theme="light"] .news-src-badge {
+  background: rgba(147, 197, 253, 0.18);
+  color: #bfdbfe;
+}
+
+:root[data-theme="light"] .news-src-badge.pts {
+  background: rgba(134, 239, 172, 0.16);
+  color: #bbf7d0;
+}
+
+:root[data-theme="light"] .news-src-badge.tech {
+  background: rgba(242, 193, 107, 0.18);
+  color: #fde68a;
+}
+
+:root[data-theme="light"] .cal-add-btn {
+  background: rgba(242, 193, 107, 0.18);
+  border-color: rgba(242, 193, 107, 0.48);
+  color: #fde68a;
+}
+
+:root[data-theme="light"] .event-rem-badge,
+:root[data-theme="light"] .event-detail-rem {
+  color: #fde68a;
+  background: rgba(242, 193, 107, 0.16);
+}
+
+:root[data-theme="light"] .splitter-grip {
+  background: rgba(255, 255, 255, 0.26);
+}
+
+:root[data-theme="light"] .bus-route-badge {
+  background: rgba(255, 255, 255, 0.14);
+  color: #f8fafc;
+}
+
+:root[data-theme="light"] .clock-scale-presets .mini-pill.active,
+:root[data-theme="light"] .theme-mode-toggle .chip-btn.active,
+:root[data-theme="light"] .clock-mode-toggle .chip-btn.active,
+:root[data-theme="light"] .glass-bg-presets .mini-pill.active {
+  background: rgba(242, 193, 107, 0.22);
+  border-color: rgba(242, 193, 107, 0.56);
+  color: #fef3c7;
+}
+
+.glass-bg-presets {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.glass-bg-presets .mini-pill.active {
+  background: var(--accent-amber-soft);
+  border-color: rgba(229, 169, 76, 0.55);
+  color: var(--accent-amber);
+  font-weight: 600;
+}
+
 /* ==================== v2.16: GLASS INTENSITY PREVIEW, SOLID POWER-SAVE & NIGHT OVERRIDES ==================== */
 body.is-tuning-glass #settingsModal {
   background: rgba(4, 7, 11, 0.18);
@@ -5090,10 +5613,10 @@ body.is-tuning-glass #settingsModal .modal-box {
 }
 
 :root[data-theme="light"][data-surface="solid"] .card {
-  background: linear-gradient(180deg, #f9fafc 0%, #f1f4f8 100%);
+  background: linear-gradient(180deg, #1f2b3a 0%, #17202c 100%);
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
-  border: 1px solid rgba(15, 23, 42, 0.10);
+  border: 1px solid rgba(255, 255, 255, 0.12);
   box-shadow: var(--shadow-card);
 }
 
@@ -5106,10 +5629,10 @@ body.is-tuning-glass #settingsModal .modal-box {
 }
 
 :root[data-theme="light"][data-surface="solid"] .modal-box {
-  background: #f6f8fb;
+  background: #1a2431;
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
-  border: 1px solid rgba(15, 23, 42, 0.14);
+  border: 1px solid rgba(255, 255, 255, 0.16);
   box-shadow: var(--shadow-modal);
 }
 
@@ -5119,8 +5642,8 @@ body.is-tuning-glass #settingsModal .modal-box {
 :root[data-theme="light"][data-surface="solid"] .news-item,
 :root[data-theme="light"][data-surface="solid"] .event-item,
 :root[data-theme="light"][data-surface="solid"] .bus-row {
-  background: #f1f5f9;
-  border-color: rgba(15, 23, 42, 0.10);
+  background: transparent;
+  border-color: rgba(255, 255, 255, 0.10);
 }
 
 :root[data-surface="solid"] .media-card.theater-mode {
@@ -5249,33 +5772,33 @@ body.is-tuning-glass #settingsModal .modal-box {
 }
 
 :root[data-theme="light"] .mode-btn.active {
-  background: #f6f8fb;
-  color: #141b26;
+  background: rgba(255, 255, 255, 0.18);
+  color: #f8fafc;
   box-shadow: var(--shadow-chip-active);
 }
 
 :root[data-theme="light"] .yt-search-input,
 :root[data-theme="light"] .text-input,
 :root[data-theme="light"] .bus-watch-filter {
-  background: #f7f9fc;
-  color: #141b26;
-  border-color: rgba(15, 23, 42, 0.16);
+  background: rgba(15, 23, 34, 0.52);
+  color: #f1f5f9;
+  border-color: rgba(255, 255, 255, 0.18);
 }
 
 :root[data-theme="light"] .check-row input[type="checkbox"] {
-  background: rgba(15, 23, 42, 0.08);
-  border-color: rgba(71, 85, 105, 0.50);
+  background: rgba(255, 255, 255, 0.12);
+  border-color: rgba(255, 255, 255, 0.42);
 }
 
 :root[data-theme="light"] .check-row input[type="checkbox"]::after {
-  background: #f9fafc;
+  background: #e2e8f0;
   box-shadow:
-    0 1px 2px rgba(15, 23, 42, 0.18),
-    0 2px 5px rgba(15, 23, 42, 0.12);
+    0 1px 2px rgba(0, 0, 0, 0.30),
+    0 2px 5px rgba(0, 0, 0, 0.22);
 }
 
 :root[data-theme="light"] .check-row input[type="checkbox"]:checked::after {
-  background: #f9fafc;
+  background: #141c27;
 }
 
 :root[data-theme="light"] .clock-scale-slider {
@@ -5283,8 +5806,8 @@ body.is-tuning-glass #settingsModal .modal-box {
     90deg,
     var(--accent-amber) 0%,
     var(--accent-amber) var(--range-pct, 50%),
-    rgba(15, 23, 42, 0.14) var(--range-pct, 50%),
-    rgba(15, 23, 42, 0.14) 100%
+    rgba(255, 255, 255, 0.22) var(--range-pct, 50%),
+    rgba(255, 255, 255, 0.22) 100%
   );
 }
 
