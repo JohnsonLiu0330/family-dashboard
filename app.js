@@ -4283,12 +4283,27 @@
     }
   }
 
+  function syncRangeFill(sliderEl) {
+    if (!sliderEl || !sliderEl.style || typeof sliderEl.style.setProperty !== 'function') return;
+    const min = Number(sliderEl.min);
+    const max = Number(sliderEl.max);
+    const val = Number(sliderEl.value);
+    const lo = Number.isFinite(min) ? min : 0;
+    const hi = Number.isFinite(max) && max > lo ? max : 100;
+    const cur = Number.isFinite(val) ? Math.min(hi, Math.max(lo, val)) : lo;
+    const pct = Math.round(((cur - lo) / (hi - lo)) * 100);
+    sliderEl.style.setProperty('--range-pct', `${pct}%`);
+  }
+
   function syncClockScaleSettingsUI() {
     const sc = normalizeClockScale(pendingClockScale);
     const pct = Math.round(sc * 100);
     const slider = $('setClockScale');
     const badge = $('clockScaleBadge');
-    if (slider) slider.value = String(pct);
+    if (slider) {
+      slider.value = String(pct);
+      syncRangeFill(slider);
+    }
     if (badge) badge.textContent = `${pct}%`;
     const presets = $('clockScalePresets');
     if (presets && typeof presets.querySelectorAll === 'function') {
@@ -4305,7 +4320,10 @@
     const badge = $('glassIntensityBadge');
     const hint = $('glassIntensityHint');
     const box = slider && slider.closest ? slider.closest('.glass-intensity-box') : null;
-    if (slider) slider.value = String(pct);
+    if (slider) {
+      slider.value = String(pct);
+      syncRangeFill(slider);
+    }
     if (badge) badge.textContent = pendingSolidPowerSave ? '純色省電中' : `${pct}%`;
     if (box && box.classList) box.classList.toggle('is-disabled', !!pendingSolidPowerSave);
     if (hint) {
