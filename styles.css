@@ -4771,6 +4771,286 @@ body.is-resizing-h {
   background: rgba(248, 250, 252, 0.97);
 }
 
+/* ==================== v2.18: HIGH-CRAFT FLOATING BENTO & LIQUID GLASS POLISH ==================== */
+/* 1. 加深卡片懸浮空間感與雙層高光邊 */
+.dashboard {
+  padding: max(11px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right))
+           max(11px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+}
+
+.card {
+  box-shadow:
+    inset 0 1px 0 0 rgba(255, 255, 255, calc(var(--glass-rim-top-a, 0.46) + 0.08)),
+    inset 1px 0 0 0 rgba(255, 255, 255, 0.18),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.10),
+    inset 0 -1px 0 0 rgba(0, 0, 0, 0.28),
+    0 2px 4px rgba(0, 0, 0, 0.28),
+    0 12px 28px -6px rgba(0, 0, 0, 0.44),
+    0 28px 58px -16px rgba(0, 0, 0, 0.54);
+}
+
+:root[data-theme="light"] .card {
+  box-shadow:
+    inset 0 1.5px 0 0 rgba(255, 255, 255, 0.99),
+    inset 1px 0 0 0 rgba(255, 255, 255, 0.72),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.46),
+    inset 0 -1px 0 0 rgba(15, 23, 42, 0.06),
+    0 2px 4px rgba(15, 23, 42, 0.04),
+    0 10px 26px -6px rgba(30, 58, 138, 0.11),
+    0 24px 48px -14px rgba(30, 58, 138, 0.13);
+}
+
+/* 2. 時鐘卡：主視覺光暈焦點＋膠囊工具列 */
+.clock-card {
+  background-image:
+    radial-gradient(ellipse 80% 72% at 22% 58%, rgba(245, 176, 65, 0.11) 0%, transparent 66%),
+    linear-gradient(145deg, rgba(255, 255, 255, var(--glass-sheen-a, 0.14)) 0%, rgba(255, 255, 255, 0.03) 30%, rgba(255, 255, 255, 0.00) 58%, rgba(255, 255, 255, 0.04) 100%),
+    linear-gradient(180deg, rgba(24, 30, 42, var(--glass-card-top-a, 0.41)) 0%, rgba(16, 21, 31, var(--glass-card-bot-a, 0.36)) 100%);
+}
+
+:root[data-theme="light"] .clock-card {
+  background-image:
+    radial-gradient(ellipse 80% 72% at 22% 58%, rgba(245, 158, 11, 0.12) 0%, transparent 66%),
+    linear-gradient(145deg, rgba(255, 255, 255, 0.68) 0%, rgba(255, 255, 255, 0.24) 34%, rgba(255, 255, 255, 0.06) 64%, rgba(255, 255, 255, 0.20) 100%),
+    linear-gradient(180deg, rgba(255, 255, 255, var(--glass-card-light-top-a, 0.48)) 0%, rgba(244, 248, 255, var(--glass-card-light-bot-a, 0.41)) 100%);
+}
+
+.utility-btns {
+  padding: 2px 3px;
+  gap: 2px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.24);
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.28);
+}
+
+:root[data-theme="light"] .utility-btns {
+  background: rgba(15, 23, 42, 0.06);
+  border-color: rgba(15, 23, 42, 0.08);
+  box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.06);
+}
+
+.util-btn {
+  width: 26px;
+  height: 24px;
+  border-radius: 999px;
+  border-color: transparent;
+  background: transparent;
+}
+
+.util-btn:hover {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+:root[data-theme="light"] .util-btn:hover {
+  background: rgba(255, 255, 255, 0.78);
+}
+
+.clock-hm {
+  text-shadow: 0 3px 16px rgba(0, 0, 0, 0.34);
+  letter-spacing: -0.035em;
+}
+
+:root[data-theme="light"] .clock-hm {
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.7);
+}
+
+.clock-sec {
+  display: inline-block;
+  padding: 2px 7px;
+  margin-left: 6px;
+  border-radius: 10px;
+  background: rgba(245, 176, 65, 0.14);
+  border: 1px solid rgba(245, 176, 65, 0.28);
+  vertical-align: baseline;
+  transform: translateY(-2px);
+}
+
+:root[data-theme="light"] .clock-sec {
+  background: rgba(217, 119, 6, 0.11);
+  border-color: rgba(217, 119, 6, 0.28);
+}
+
+.clock-digits.face-flip .clock-sec,
+.clock-digits.face-led .clock-sec {
+  transform: none;
+}
+
+/* 3. 天氣卡：立體玻璃預報卡與指標膠囊 */
+.w-temp {
+  font-size: 31px;
+  text-shadow: 0 2px 12px rgba(0, 0, 0, 0.28);
+}
+
+:root[data-theme="light"] .w-temp {
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.7);
+}
+
+.w-metric {
+  padding: 3px 8px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.055);
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+}
+
+:root[data-theme="light"] .w-metric {
+  background: rgba(255, 255, 255, 0.56);
+  border-color: rgba(255, 255, 255, 0.78);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.90), 0 2px 6px rgba(15, 23, 42, 0.04);
+}
+
+.forecast-item {
+  border-radius: 12px;
+  padding: 5px 5px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.085) 0%, rgba(255, 255, 255, 0.035) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    0 4px 12px rgba(0, 0, 0, 0.18);
+}
+
+:root[data-theme="light"] .forecast-item {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.72) 0%, rgba(244, 248, 255, 0.48) 100%);
+  border-color: rgba(255, 255, 255, 0.84);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.96),
+    0 3px 10px rgba(30, 58, 138, 0.06);
+}
+
+/* 4. 大字月曆：今日琥珀立體高亮＋清晰網格 */
+.cal-cell {
+  border-radius: 11px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.055) 0%, rgba(255, 255, 255, 0.025) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.065);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+.cal-cell.today {
+  background: linear-gradient(180deg, rgba(245, 176, 65, 0.28) 0%, rgba(245, 176, 65, 0.16) 100%);
+  border-color: rgba(245, 176, 65, 0.82);
+  box-shadow:
+    inset 0 1px 0 rgba(254, 243, 199, 0.45),
+    0 0 16px rgba(245, 176, 65, 0.24),
+    0 4px 10px rgba(0, 0, 0, 0.22);
+}
+
+:root[data-theme="light"] .cal-cell {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.56) 0%, rgba(244, 248, 255, 0.34) 100%);
+  border-color: rgba(255, 255, 255, 0.72);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.88);
+}
+
+:root[data-theme="light"] .cal-cell.today {
+  background: linear-gradient(180deg, rgba(251, 191, 36, 0.30) 0%, rgba(245, 158, 11, 0.18) 100%);
+  border-color: rgba(217, 119, 6, 0.75);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.72),
+    0 3px 10px rgba(217, 119, 6, 0.18);
+}
+
+/* 5. 即時資訊：Apple 分段膠囊 Dock＋浮雕清單列 */
+.news-tabs {
+  padding: 3px;
+  gap: 3px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.26);
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.30);
+}
+
+:root[data-theme="light"] .news-tabs {
+  background: rgba(15, 23, 42, 0.06);
+  border-color: rgba(15, 23, 42, 0.08);
+  box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.06);
+}
+
+.news-tab {
+  height: 25px;
+  padding: 0 11px;
+  border-radius: 999px;
+}
+
+.news-tab.active,
+.news-tab.schedule-tab.active,
+.news-tab.bus-tab.active {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.24),
+    var(--shadow-chip-active);
+}
+
+.news-item,
+.event-item,
+.bus-row {
+  border-radius: 11px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.072) 0%, rgba(255, 255, 255, 0.032) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    0 2px 6px rgba(0, 0, 0, 0.14);
+}
+
+:root[data-theme="light"] .news-item,
+:root[data-theme="light"] .event-item,
+:root[data-theme="light"] .bus-row {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.68) 0%, rgba(244, 248, 255, 0.44) 100%);
+  border-color: rgba(255, 255, 255, 0.80);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.94),
+    0 2px 6px rgba(30, 58, 138, 0.05);
+}
+
+/* 6. 主視覺影音區：凹槽切換軌＋玻璃內框 */
+.mode-switch {
+  background: rgba(0, 0, 0, 0.28);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.34);
+}
+
+:root[data-theme="light"] .mode-switch {
+  background: rgba(15, 23, 42, 0.07);
+  border-color: rgba(15, 23, 42, 0.08);
+  box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.07);
+}
+
+.mode-btn.active {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.18) 0%, rgba(255, 255, 255, 0.08) 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.32),
+    var(--shadow-chip-active);
+}
+
+.yt-frame-wrap,
+.photo-stage {
+  border-radius: 13px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.06),
+    0 8px 24px rgba(0, 0, 0, 0.34);
+}
+
+.ch-btn {
+  border-radius: 999px;
+  padding: 0 13px;
+  background: rgba(255, 255, 255, 0.055);
+  border-color: rgba(255, 255, 255, 0.11);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.10);
+}
+
+.ch-btn.active {
+  background: linear-gradient(180deg, rgba(245, 176, 65, 0.28) 0%, rgba(245, 176, 65, 0.14) 100%);
+  border-color: rgba(245, 176, 65, 0.65);
+  box-shadow:
+    inset 0 1px 0 rgba(254, 243, 199, 0.35),
+    0 0 14px rgba(245, 176, 65, 0.20);
+}
+
+:root[data-theme="light"] .ch-btn {
+  background: rgba(255, 255, 255, 0.54);
+  border-color: rgba(255, 255, 255, 0.78);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.92), 0 2px 6px rgba(15, 23, 42, 0.04);
+}
+
 /* ==================== v2.16: GLASS INTENSITY PREVIEW, SOLID POWER-SAVE & NIGHT OVERRIDES ==================== */
 body.is-tuning-glass #settingsModal {
   background: rgba(4, 7, 11, 0.18);
