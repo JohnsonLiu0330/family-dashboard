@@ -78,7 +78,10 @@
   let config = loadConfig();
 
   const state = {
-    mediaMode: 'youtube',        // 'youtube' | 'photos'
+    mediaMode: 'stocks',         // 'stocks' | 'youtube' | 'photos'
+    mediaRotateEnabled: false,
+    mediaRotateElapsed: 0,
+    calWeekMode: true,           // true = 7-day strip, false = full monthly grid
     theaterMode: false,
     currentChannelIdx: 0,
     customChannel: null,
@@ -102,7 +105,7 @@
     busRouteDrill: null,         // { routeId, routeName, desc, goLabel, backLabel, goStops, backStops, dir }
 
     // News & Live Info Tabs
-    newsCategory: 'schedule',    // 'schedule' | 'taiwan' | 'intl' | 'bus'
+    newsCategory: 'taiwan',      // 'schedule' | 'taiwan' | 'intl' | 'bus'
     newsPaused: false,
     newsModalOpen: false,
     newsRotateElapsed: 0,
@@ -573,6 +576,7 @@
     }
     syncThemeColorMeta();
     syncThemeToggleButton(normalized);
+    syncClockWeatherBanner();
     if (rebuildClock && initialized && config.clockMode === 'analog') {
       applyClockAppearance();
     }
@@ -1059,7 +1063,7 @@
   async function fetchWeatherFor(loc) {
     const fcUrl =
       `https://api.open-meteo.com/v1/forecast?latitude=${loc.lat}&longitude=${loc.lon}` +
-      `&current=temperature_2m,apparent_temperature,weather_code,precipitation_probability` +
+      `&current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,precipitation_probability` +
       `&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max` +
       `&timezone=Asia%2FTaipei&forecast_days=3`;
 
@@ -1099,6 +1103,8 @@
     return {
       currentTemp: cur.temperature_2m,
       feelsLike: cur.apparent_temperature,
+      humidity: cur.relative_humidity_2m ?? null,
+      weatherCode: cur.weather_code,
       rainNow: cur.precipitation_probability ?? (daily[0]?.rain ?? 0),
       icon: wmo.icon,
       condText: wmo.text,
@@ -1139,6 +1145,11 @@
     $('wCond').textContent = data.condText;
     $('wFeels').textContent = `體感 ${Math.round(data.feelsLike)}°`;
     $('wRainNow').textContent = `${data.rainNow}%`;
+    if ($('wHumidity')) $('wHumidity').textContent = data.humidity == null ? '--%' : `${Math.round(data.humidity)}%`;
+    if ($('wHiLo') && data.daily && data.daily[0]) {
+      $('wHiLo').textContent = `高 ${data.daily[0].max}° 低 ${data.daily[0].min}°`;
+    }
+    syncClockWeatherBanner();
 
     const aqiEl = $('wAqi');
     aqiEl.classList.remove('mod', 'bad');
@@ -1504,22 +1515,139 @@
     $('btnTheaterUnmute').classList.toggle('hidden', !show || !state.theaterMode);
   }
 
+  // ==================== HIYORI: WEATHER-MATCHED HERO BANNER ====================
+  function syncClockWeatherBanner() {
+    const card = $('clockCard');
+    const root = document.documentElement;
+    if (!card || !root || !root.style) return;
+    const hr = new Date().getHours();
+    const isNight = !isLightThemeActive() || hr >= 19 || hr < 6;
+    const w0 = state.weatherData[state.activeLocIdx] || state.weatherData[0];
+    const code = w0 && w0.weatherCode != null ? Number(w0.weatherCode) : 2;
+
+    let img = './assets/weather/cloudy.jpg';
+    if (isNight) {
+      img = './assets/weather/night.jpg';
+    } else if (code >= 51) {
+      img = './assets/weather/rainy.jpg';
+    } else if (code <= 1) {
+      img = './assets/weather/sunny.jpg';
+    } else {
+      img = './assets/weather/cloudy.jpg';
+    }
+    card.classList.toggle('is-night-banner', isNight);
+    if (typeof root.style.setProperty === 'function') {
+      root.style.setProperty('--hy-banner-img', `url("${img}")`);
+    }
+  }
+
+  // ==================== HIYORI: STOCK MARKET WATCHLIST ====================
+  const DEFAULT_STOCKS = [
+    { name: '加權指數', symbol: 'TAIEX', price: 38835.27, chg: -240.64, pct: -0.62, time: '收盤' },
+    { name: '台積電', symbol: '2330', price: 2150, chg: -25, pct: -1.15, time: '收盤' },
+    { name: '聯發科', symbol: '2454', price: 1485, chg: 15, pct: 1.02, time: '收盤' },
+    { name: '華邦電', symbol: '2344', price: 98, chg: -3.5, pct: -3.45, time: '收盤' },
+    { name: '群聯', symbol: '8299', price: 1845, chg: 40, pct: 2.22, time: '收盤' },
+    { name: '美光', symbol: 'MU', price: 678.18, chg: -20.04, pct: -2.87, time: '美股' },
+    { name: '費城半導體', symbol: 'SOX', price: 9279.30, chg: -212.05, pct: -2.23, time: '美股' }
+  ];
+
+  function renderStocksTable(items = state.stockItems || DEFAULT_STOCKS) {
+    const tbody = $('stocksTableBody');
+    if (!tbody) return;
+    const fmtNum = (n, decimals = 2) => {
+      if (!Number.isFinite(n)) return '--';
+      return n.toLocaleString('en-US', {
+        minimumFractionDigits: n % 1 === 0 ? 0 : decimals,
+        maximumFractionDigits: decimals
+      });
+    };
+    tbody.innerHTML = items.map((s) => {
+      const up = s.chg > 0;
+      const down = s.chg < 0;
+      const cls = up ? 'stock-up' : (down ? 'stock-down' : '');
+      const pillCls = up ? 'up' : (down ? 'down' : '');
+      const sign = up ? '+' : '';
+      return `
+        <tr>
+          <td>
+            <div class="stock-name-main">${escapeHtml(s.name)}</div>
+            <div class="stock-name-sym">${escapeHtml(s.symbol)}</div>
+          </td>
+          <td>${fmtNum(s.price, s.price > 1000 ? 2 : 2)}</td>
+          <td class="${cls}">${sign}${fmtNum(s.chg, 2)}</td>
+          <td><span class="stock-chg-pill ${pillCls}">${sign}${fmtNum(s.pct, 2)}%</span></td>
+          <td class="stock-time-cell">${escapeHtml(s.time || '--')}</td>
+        </tr>
+      `;
+    }).join('');
+    const upd = $('stocksUpdatedAt');
+    if (upd) {
+      const now = new Date();
+      upd.textContent = `${pad2(now.getHours())}:${pad2(now.getMinutes())} 參考`;
+    }
+  }
+
+  function renderWeekStrip() {
+    const strip = $('hyWeekStrip');
+    if (!strip) return;
+    const now = new Date();
+    const todayKey = toDateKey(now);
+    const startOfWeek = new Date(now.getFullYear(), now.getMonth(), now.getDate() - now.getDay());
+    const familyDays = new Set();
+    for (const ev of state.familyEvents) {
+      if (ev.dateKey) familyDays.add(ev.dateKey);
+    }
+    let html = '';
+    for (let i = 0; i < 7; i++) {
+      const d = new Date(startOfWeek.getFullYear(), startOfWeek.getMonth(), startOfWeek.getDate() + i);
+      const key = toDateKey(d);
+      const hol = window.TW_HOLIDAYS && window.TW_HOLIDAYS[key];
+      const classes = ['hy-week-day'];
+      if (i === 0) classes.push('sunday');
+      if (hol) classes.push('is-holiday');
+      if (key === todayKey) classes.push('today');
+      if (key === state.selectedDateKey) classes.push('selected');
+      html += `
+        <button class="${classes.join(' ')}" data-date="${key}" type="button">
+          <span class="hy-wd-label">${WEEKDAYS_ZH[i]}</span>
+          <span class="hy-wd-num">${d.getDate()}</span>
+          ${familyDays.has(key) ? '<span class="hy-week-dot"></span>' : ''}
+        </button>
+      `;
+    }
+    strip.innerHTML = html;
+  }
+
   function setMediaMode(mode) {
     state.mediaMode = mode;
+    state.mediaRotateElapsed = 0;
+    const isStocks = mode === 'stocks';
     const isYt = mode === 'youtube';
+    const isPhotos = mode === 'photos';
 
+    if ($('tabStocks')) {
+      $('tabStocks').classList.toggle('active', isStocks);
+      $('tabStocks').setAttribute('aria-selected', String(isStocks));
+    }
     $('tabYoutube').classList.toggle('active', isYt);
     $('tabYoutube').setAttribute('aria-selected', String(isYt));
-    $('tabPhotos').classList.toggle('active', !isYt);
-    $('tabPhotos').setAttribute('aria-selected', String(!isYt));
+    $('tabPhotos').classList.toggle('active', isPhotos);
+    $('tabPhotos').setAttribute('aria-selected', String(isPhotos));
 
+    if ($('stocksPane')) $('stocksPane').classList.toggle('hidden', !isStocks);
     $('ytHeaderActions').classList.toggle('hidden', !isYt);
-    if ($('photoHeaderHint')) $('photoHeaderHint').classList.toggle('hidden', isYt);
+    if ($('photoHeaderHint')) $('photoHeaderHint').classList.toggle('hidden', !isPhotos);
     $('youtubePane').classList.toggle('hidden', !isYt);
-    $('photoPane').classList.toggle('hidden', isYt);
+    $('photoPane').classList.toggle('hidden', !isPhotos);
     setPhotoControlsVisible(false);
 
-    if (isYt) {
+    if (isStocks) {
+      unmountYoutubeIframe();
+      stopAllAlbumVideos();
+      releasePhotoPreload();
+      renderStocksTable();
+    } else if (isYt) {
       stopAllAlbumVideos();
       releasePhotoPreload();
       releasePhotoLayerImages(true);
@@ -2898,7 +3026,7 @@
     renderNewsList();
   }
 
-  const NEWS_ROTATE_TABS = ['schedule', 'taiwan', 'intl'];
+  const NEWS_ROTATE_TABS = ['taiwan', 'intl'];
 
   function renderNewsList() {
     const list = $('newsList');
@@ -3360,6 +3488,7 @@
     }
 
     $('calGrid').innerHTML = html;
+    renderWeekStrip();
     syncCalendarCardMetrics();
     // click 事件統一委派於 bindEvents() 的 #calGrid
     if (state.nightActive) renderNightStandbyInfo();
@@ -5327,9 +5456,36 @@
 
   // ==================== EVENT LISTENERS & INIT ====================
   function bindEvents() {
-    // Mode switch
+    // Mode switch (Stocks / YouTube / Photos)
+    if ($('tabStocks')) $('tabStocks').addEventListener('click', () => setMediaMode('stocks'));
     $('tabYoutube').addEventListener('click', () => setMediaMode('youtube'));
     $('tabPhotos').addEventListener('click', () => setMediaMode('photos'));
+    if ($('btnMediaRotate')) {
+      $('btnMediaRotate').addEventListener('click', () => {
+        state.mediaRotateEnabled = !state.mediaRotateEnabled;
+        state.mediaRotateElapsed = 0;
+        $('btnMediaRotate').classList.toggle('active', state.mediaRotateEnabled);
+        $('btnMediaRotate').textContent = state.mediaRotateEnabled ? '↻ 輪播：開' : '↻ 輪播：關';
+      });
+    }
+    if ($('btnToggleCalView')) {
+      $('btnToggleCalView').addEventListener('click', () => {
+        state.calWeekMode = !state.calWeekMode;
+        if ($('calendarCard')) $('calendarCard').classList.toggle('is-week-mode', state.calWeekMode);
+        $('btnToggleCalView').textContent = state.calWeekMode ? '月曆' : '週曆';
+        if (!state.calWeekMode) syncCalendarCardMetrics();
+      });
+    }
+    if ($('hyWeekStrip')) {
+      $('hyWeekStrip').addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-date]');
+        if (!btn) return;
+        const dk = btn.dataset.date;
+        state.selectedDateKey = state.selectedDateKey === dk ? null : dk;
+        renderCalendar();
+        renderUpcomingEvents();
+      });
+    }
 
     // YouTube controls
     $('btnUnmute').addEventListener('click', unmuteYoutube);
@@ -6136,15 +6292,15 @@
     initResizers();
     bindEvents();
     renderChannelBar();
+    renderStocksTable();
     renderCalendar();
     renderUpcomingEvents();
     renderNewsList();
     renderBusWidget();
+    syncClockWeatherBanner();
     applyClockAppearance();
     checkNightStandbySchedule();
-    if (!state.nightActive) {
-      mountYoutubeIframe();
-    }
+    setMediaMode(state.mediaMode);
     refreshAllData();
     requestWakeLock();
 
@@ -6193,6 +6349,17 @@
         refreshBusRealtime(true);
       }
     }, BUS_REFRESH_INTERVAL_MS));
+
+    // 25-second optional media carousel (rotates Stocks <-> Photos; pauses automatically during YouTube playback)
+    activeIntervals.push(setInterval(() => {
+      if (!state.mediaRotateEnabled || state.nightActive || document.hidden) return;
+      if (state.mediaMode === 'youtube' || state.photoFullscreen || state.photoPaused) return;
+      state.mediaRotateElapsed += 5000;
+      if (state.mediaRotateElapsed >= 25000) {
+        state.mediaRotateElapsed = 0;
+        setMediaMode(state.mediaMode === 'stocks' ? 'photos' : 'stocks');
+      }
+    }, 5000));
 
     // 10-minute full cloud data sync
     activeIntervals.push(setInterval(refreshAllData, REFRESH_INTERVAL_MS));

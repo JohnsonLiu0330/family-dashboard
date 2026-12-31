@@ -12,18 +12,25 @@
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/svg+xml" href="./icon.svg" />
   <link rel="apple-touch-icon" href="./icon.svg" />
-  <link rel="stylesheet" href="./styles.css?v=20270101a" />
+  <link rel="stylesheet" href="./styles.css?v=20270101b" />
+  <link rel="stylesheet" href="./hiyori.css?v=20270101b" />
 </head>
 <body>
-  <div id="app" class="dashboard">
+  <div id="app" class="dashboard hiyori-mode">
     <!-- ==================== LEFT COLUMN: CLOCK + WEATHER + CALENDAR ==================== -->
     <section id="colInfo" class="col-pane col-info">
       <!-- INDEPENDENT RESIZABLE CLOCK CARD -->
       <article id="clockCard" class="card clock-card">
         <div class="clock-top-bar">
-          <div class="sync-status">
-            <span id="syncDot" class="sync-dot"></span>
-            <span id="syncText">準備更新…</span>
+          <div class="hy-brand-chip">
+            <span>日和</span>
+            <span class="hy-brand-tag">mini</span>
+            <span class="hy-brand-sep">|</span>
+            <span class="hy-brand-sub">台灣時間</span>
+            <span class="sync-status" style="margin-left: 8px;">
+              <span id="syncDot" class="sync-dot"></span>
+              <span id="syncText">準備更新…</span>
+            </span>
           </div>
           <div class="utility-btns">
             <button id="btnToggleTheme" class="util-btn" type="button" title="切換外觀主題（跟隨系統／深色／淺色）" aria-label="切換外觀主題"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor" stroke="none"/></svg></button>
@@ -80,7 +87,8 @@
 
       <div id="splitLeftClock" class="splitter splitter-h" role="separator" aria-orientation="horizontal" aria-label="調整時鐘區塊高度" title="拖曳調整時鐘高度，雙擊恢復預設" tabindex="0"><span class="splitter-grip"></span></div>
 
-      <!-- DUAL-LOCATION 3-DAY WEATHER CARD -->
+      <div id="hiyoriRightStack" class="hiyori-right-stack">
+      <!-- DUAL-LOCATION TODAY-FOCUSED WEATHER CARD -->
       <article id="weatherCard" class="card weather-card">
         <div class="weather-block">
           <div class="weather-top-row">
@@ -111,15 +119,21 @@
                 <div id="wFeels" class="w-feels">體感 --°</div>
               </div>
             </div>
-            <div class="weather-now-right">
-              <div class="w-metric">
-                <span class="w-metric-label">降雨</span>
-                <span id="wRainNow" class="w-metric-val">--%</span>
-              </div>
-              <div class="w-metric">
-                <span class="w-metric-label">AQI</span>
-                <span id="wAqi" class="aqi-badge">--</span>
-              </div>
+            <div id="wHiLo" class="w-feels" style="font-weight: 600; white-space: nowrap;">高 --° 低 --°</div>
+          </div>
+
+          <div class="weather-today-metrics">
+            <div class="w-metric">
+              <span class="w-metric-label">降雨</span>
+              <span id="wRainNow" class="w-metric-val">--%</span>
+            </div>
+            <div class="w-metric">
+              <span class="w-metric-label">濕度</span>
+              <span id="wHumidity" class="w-metric-val">--%</span>
+            </div>
+            <div class="w-metric">
+              <span class="w-metric-label">AQI</span>
+              <span id="wAqi" class="aqi-badge">--</span>
             </div>
           </div>
 
@@ -133,26 +147,39 @@
 
       <div id="splitLeftWeather" class="splitter splitter-h" role="separator" aria-orientation="horizontal" aria-label="調整天氣與日曆高度比例" title="拖曳調整天氣與日曆高度，雙擊恢復預設" tabindex="0"><span class="splitter-grip"></span></div>
 
-      <!-- PURE LARGE-FONT MONTHLY CALENDAR CARD -->
-      <article id="calendarCard" class="card calendar-card">
+      <!-- CALENDAR & SCHEDULE CARD (WEEK STRIP DEFAULT, TOGGLE FULL MONTH) -->
+      <article id="calendarCard" class="card calendar-card is-week-mode">
         <header class="card-header cal-header">
           <div class="cal-month-nav">
             <button id="btnPrevMonth" class="cal-nav-btn" type="button" aria-label="上個月">‹</button>
-            <h2 id="calMonthTitle" class="cal-month-title">2026年 12月</h2>
+            <h2 id="calMonthTitle" class="cal-month-title">2027年 1月</h2>
             <button id="btnNextMonth" class="cal-nav-btn" type="button" aria-label="下個月">›</button>
             <button id="btnTodayMonth" class="mini-pill" type="button">今天</button>
           </div>
-          <div class="cal-legend">
-            <span class="legend-item"><i class="dot family"></i>家庭</span>
-            <span class="legend-item"><i class="dot holiday"></i>國定假日</span>
+          <div class="events-header-actions">
+            <button id="btnToggleCalView" class="mini-pill" type="button" title="切換週曆／月曆">月曆</button>
+            <button id="btnAddEvent" class="mini-pill cal-add-btn" type="button" title="新增家庭行程並同步手機提醒">＋</button>
           </div>
         </header>
+
+        <div id="hyWeekStrip" class="hy-week-strip" aria-label="本週日期"></div>
 
         <div class="cal-weekdays">
           <span class="sun">日</span><span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span class="sat">六</span>
         </div>
         <div id="calGrid" class="cal-grid"></div>
+
+        <div id="scheduleBlock" class="schedule-block" aria-label="未來 7 天家庭行程">
+          <div class="events-header">
+            <span id="eventsHeading" class="events-heading">未來 7 天家庭行程</span>
+            <button id="btnResetDayFilter" class="mini-pill hidden" type="button">顯示全部 7 天</button>
+          </div>
+          <ul id="eventsList" class="events-list">
+            <li class="event-empty">正在整理近期行程…</li>
+          </ul>
+        </div>
       </article>
+      </div>
     </section>
 
     <div id="splitCols" class="splitter splitter-v" role="separator" aria-orientation="vertical" aria-label="調整左右欄寬度比例" title="拖曳調整左右寬度，雙擊恢復預設" tabindex="0"><span class="splitter-grip"></span></div>
@@ -163,7 +190,10 @@
       <article id="mediaCard" class="card media-card">
         <header class="card-header media-header">
           <div class="mode-switch" role="tablist" aria-label="主視覺模式">
-            <button id="tabYoutube" class="mode-btn active" role="tab" aria-selected="true" type="button">
+            <button id="tabStocks" class="mode-btn active" role="tab" aria-selected="true" type="button">
+              <span class="icon-dot stock-dot"></span>市場行情
+            </button>
+            <button id="tabYoutube" class="mode-btn" role="tab" aria-selected="false" type="button">
               <span class="icon-dot yt-dot"></span>YouTube
             </button>
             <button id="tabPhotos" class="mode-btn" role="tab" aria-selected="false" type="button">
@@ -172,8 +202,9 @@
           </div>
 
           <div class="media-actions">
+            <button id="btnMediaRotate" class="chip-btn" type="button" title="自動輪播市場行情與家庭相簿（YouTube 播放時自動暫停）">↻ 輪播：關</button>
             <!-- YouTube mode actions -->
-            <div id="ytHeaderActions" class="action-group">
+            <div id="ytHeaderActions" class="action-group hidden">
               <button id="btnYtLogin" class="chip-btn" type="button" title="登入 YouTube Premium 帳號">👤 登入 YT</button>
               <button id="btnCustomUrl" class="chip-btn" type="button" title="貼上任意 YouTube 連結">＋ 貼網址</button>
               <button id="btnTheater" class="chip-btn" type="button" title="劇院放大模式">⤢ 放大</button>
@@ -183,8 +214,30 @@
           </div>
         </header>
 
+        <!-- STAGE: STOCK MARKET VIEW -->
+        <div id="stocksPane" class="media-stage stocks-stage">
+          <div class="stocks-meta-bar">
+            <span id="stocksSourceNote">參考行情示意（台股紅漲綠跌 · 可於 GAS 接即時報價）</span>
+            <span id="stocksUpdatedAt">--:-- 更新</span>
+          </div>
+          <div class="stocks-table-wrap">
+            <table class="stocks-table" aria-label="市場行情">
+              <thead>
+                <tr>
+                  <th>名稱</th>
+                  <th>成交價</th>
+                  <th>漲跌</th>
+                  <th>漲跌幅</th>
+                  <th>時間</th>
+                </tr>
+              </thead>
+              <tbody id="stocksTableBody"></tbody>
+            </table>
+          </div>
+        </div>
+
         <!-- STAGE: YOUTUBE VIEW -->
-        <div id="youtubePane" class="media-stage">
+        <div id="youtubePane" class="media-stage hidden">
           <form id="ytSearchForm" class="yt-search-bar" autocomplete="off">
             <input id="inputYtSearch" class="yt-search-input" type="search" placeholder="搜尋 YouTube 影片或貼上網址（如：巧虎、輕音樂、新聞）" aria-label="搜尋 YouTube 影片" />
             <button id="btnYtSearchClear" class="yt-search-clear hidden" type="button" aria-label="清除">✕</button>
@@ -283,18 +336,21 @@
 
       <div id="splitRightRows" class="splitter splitter-h" role="separator" aria-orientation="horizontal" aria-label="調整影音與新聞高度比例" title="拖曳調整高度，雙擊恢復預設" tabindex="0"><span class="splitter-grip"></span></div>
 
-      <!-- LIVE INFO CARD: SCHEDULE / TAIWAN NEWS / INTL NEWS / BUS -->
-      <article id="newsCard" class="card news-card schedule-active">
+      <!-- BOTTOM COMPACT LIVE NEWS & BUS TICKER BAR -->
+      <article id="newsCard" class="card news-card">
         <header class="card-header news-header">
           <div class="news-title-group">
             <h2 class="card-title">即時資訊</h2>
             <div class="news-tabs" role="tablist">
-              <button id="newsTabSchedule" class="news-tab schedule-tab active" role="tab" aria-selected="true" type="button">行程</button>
-              <button id="newsTabTaiwan" class="news-tab" role="tab" aria-selected="false" type="button">台灣焦點</button>
+              <button id="newsTabSchedule" class="news-tab schedule-tab hidden" role="tab" aria-selected="false" type="button">行程</button>
+              <button id="newsTabTaiwan" class="news-tab active" role="tab" aria-selected="true" type="button">台灣焦點</button>
               <button id="newsTabIntl" class="news-tab" role="tab" aria-selected="false" type="button">國際</button>
               <button id="newsTabBus" class="news-tab bus-tab" role="tab" aria-selected="false" type="button">公車</button>
             </div>
           </div>
+          <ul id="newsList" class="news-list" aria-live="polite">
+            <li class="news-skeleton">正在載入最新新聞重點…</li>
+          </ul>
           <div class="news-right-controls">
             <div class="card-scale-quick" aria-label="調整即時資訊字體大小">
               <button id="btnInfoSmaller" class="clock-size-btn" type="button" title="縮小即時資訊字體" aria-label="縮小即時資訊字體">A−</button>
@@ -308,22 +364,6 @@
             </div>
           </div>
         </header>
-        <!-- UPCOMING 7-DAY FAMILY SCHEDULE -->
-        <div id="scheduleBlock" class="schedule-block" aria-label="未來 7 天家庭行程">
-          <div class="events-header">
-            <span id="eventsHeading" class="events-heading">未來 7 天家庭行程</span>
-            <div class="events-header-actions">
-              <button id="btnResetDayFilter" class="mini-pill hidden" type="button">顯示全部 7 天</button>
-              <button id="btnAddEvent" class="mini-pill cal-add-btn" type="button" title="新增家庭行程並同步手機提醒">＋ 新增行程</button>
-            </div>
-          </div>
-          <ul id="eventsList" class="events-list">
-            <li class="event-empty">正在整理近期行程…</li>
-          </ul>
-        </div>
-        <ul id="newsList" class="news-list hidden" aria-live="polite">
-          <li class="news-skeleton">正在載入最新新聞重點…</li>
-        </ul>
         <!-- REAL-TIME BUS SECTION -->
         <div id="busBlock" class="bus-block hidden" aria-label="公車即時動態">
           <div class="bus-header">
@@ -643,7 +683,7 @@
   <div id="settingsModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
     <div class="modal-box settings-modal-box">
       <header class="modal-header">
-        <h3>看板設定 <span class="version-badge">v2.20</span></h3>
+        <h3>看板設定 <span class="version-badge">v2.21</span></h3>
         <button id="btnCloseSettings" class="modal-close" type="button">✕</button>
       </header>
 
@@ -897,7 +937,7 @@
     </div>
   </div>
 
-  <script src="./holidays-tw.js?v=20270101a"></script>
-  <script src="./app.js?v=20270101a"></script>
+  <script src="./holidays-tw.js?v=20270101b"></script>
+  <script src="./app.js?v=20270101b"></script>
 </body>
 </html>

@@ -1,0 +1,870 @@
+/* ==========================================================================
+   日和看板（Hiyori Edition）v2.21
+   - 上方全寬：天氣連動日式水彩山水時鐘橫幅
+   - 中左（~61%）：市場行情 ｜ YouTube ｜ 家庭相簿（支援切換與輪播）
+   - 中右（~39%）：今日焦點天氣（含濕度與高低溫）＋ 週曆／行程（可切換完整月曆）
+   - 底部：極簡即時快訊與公車動態列
+   ========================================================================== */
+
+:root {
+  --hy-bg: #eef2f5;
+  --hy-card: rgba(255, 255, 255, 0.78);
+  --hy-card-solid: #f7f9fb;
+  --hy-border: rgba(30, 41, 59, 0.09);
+  --hy-border-hi: rgba(255, 255, 255, 0.90);
+  --hy-ink: #1c2430;
+  --hy-ink-2: #4b5563;
+  --hy-ink-3: #7a8594;
+  --hy-accent: #22354a;
+  --hy-up: #c83e3b;       /* 台股：紅漲 */
+  --hy-up-bg: rgba(200, 62, 59, 0.11);
+  --hy-down: #1f7a53;     /* 台股：綠跌 */
+  --hy-down-bg: rgba(31, 122, 83, 0.11);
+  --hy-shadow: 0 1px 3px rgba(15, 23, 42, 0.05), 0 10px 26px -10px rgba(15, 23, 42, 0.12);
+  --hy-banner-img: url("./assets/weather/cloudy.jpg");
+}
+
+:root[data-theme="dark"] {
+  --hy-bg: #12161c;
+  --hy-card: rgba(24, 30, 39, 0.86);
+  --hy-card-solid: #1a2029;
+  --hy-border: rgba(255, 255, 255, 0.10);
+  --hy-border-hi: rgba(255, 255, 255, 0.14);
+  --hy-ink: #edf1f7;
+  --hy-ink-2: #a5b0be;
+  --hy-ink-3: #748091;
+  --hy-accent: #e5a94c;
+  --hy-up: #f0716e;
+  --hy-up-bg: rgba(240, 113, 110, 0.16);
+  --hy-down: #5cc493;
+  --hy-down-bg: rgba(92, 196, 147, 0.16);
+  --hy-shadow: 0 1px 3px rgba(0, 0, 0, 0.25), 0 12px 30px -10px rgba(0, 0, 0, 0.45);
+  --hy-banner-img: url("./assets/weather/night.jpg");
+}
+
+/* Force crisp ink/light palette inside Hiyori light mode (override v2.19 smoked dark text) */
+:root[data-theme="light"] {
+  color-scheme: light;
+  --text-primary: var(--hy-ink);
+  --text-secondary: var(--hy-ink-2);
+  --text-muted: var(--hy-ink-3);
+  --bg-root: var(--hy-bg);
+  --bg-elevated: rgba(30, 41, 59, 0.06);
+  --bg-elevated-hover: rgba(30, 41, 59, 0.11);
+  --border-subtle: var(--hy-border);
+  --border-strong: rgba(30, 41, 59, 0.18);
+  --accent-amber: #b45309;
+  --accent-amber-soft: rgba(180, 83, 9, 0.11);
+}
+
+html, body {
+  background-color: var(--hy-bg) !important;
+  color: var(--hy-ink) !important;
+}
+
+body::before {
+  opacity: 1 !important;
+  background-image:
+    linear-gradient(180deg, #f3f1ec 0%, #eaf0f5 52%, #e4ebf1 100%) !important;
+}
+
+:root[data-theme="dark"] body::before {
+  background-image:
+    linear-gradient(180deg, #151a22 0%, #11151b 55%, #0e1217 100%) !important;
+}
+
+/* ==================== HIYORI OUTER 3-ROW GRID ==================== */
+.dashboard.hiyori-mode {
+  display: grid !important;
+  grid-template-columns: minmax(0, 1.62fr) minmax(0, 1fr) !important;
+  grid-template-rows: 27.5% minmax(0, 1fr) 44px !important;
+  gap: 10px !important;
+  padding: max(9px, env(safe-area-inset-top)) max(11px, env(safe-area-inset-right))
+           max(9px, env(safe-area-inset-bottom)) max(11px, env(safe-area-inset-left)) !important;
+  overflow: hidden !important;
+}
+
+/* Flatten column wrappers so cards place directly in the Hiyori grid */
+.dashboard.hiyori-mode .col-pane {
+  display: contents !important;
+}
+
+.dashboard.hiyori-mode .splitter {
+  display: none !important;
+}
+
+/* Shared serene washi glass card */
+.dashboard.hiyori-mode .card {
+  background: var(--hy-card) !important;
+  background-image: none !important;
+  -webkit-backdrop-filter: blur(18px) saturate(140%) !important;
+  backdrop-filter: blur(18px) saturate(140%) !important;
+  border: 1px solid var(--hy-border) !important;
+  border-top-color: var(--hy-border-hi) !important;
+  border-radius: 18px !important;
+  box-shadow: var(--hy-shadow) !important;
+  color: var(--hy-ink) !important;
+}
+
+:root[data-surface="solid"] .dashboard.hiyori-mode .card {
+  background: var(--hy-card-solid) !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+/* ==================== 1. TOP FULL-WIDTH WEATHER-MATCHED HERO BANNER ==================== */
+.dashboard.hiyori-mode #clockCard {
+  grid-column: 1 / -1;
+  grid-row: 1;
+  position: relative;
+  overflow: hidden !important;
+  padding: 14px 20px 14px 24px !important;
+  background-color: #eceae4 !important;
+  background-image:
+    linear-gradient(90deg, rgba(246, 243, 237, 0.88) 0%, rgba(246, 243, 237, 0.56) 36%, rgba(246, 243, 237, 0.04) 68%),
+    var(--hy-banner-img) !important;
+  background-size: cover, cover !important;
+  background-position: center, center 52% !important;
+  background-repeat: no-repeat, no-repeat !important;
+  border: 1px solid rgba(30, 41, 59, 0.08) !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+:root[data-theme="dark"] .dashboard.hiyori-mode #clockCard,
+.dashboard.hiyori-mode #clockCard.is-night-banner {
+  background-color: #192230 !important;
+  background-image:
+    linear-gradient(90deg, rgba(18, 25, 36, 0.86) 0%, rgba(18, 25, 36, 0.45) 42%, rgba(18, 25, 36, 0.04) 76%),
+    url("./assets/weather/night.jpg") !important;
+  background-size: cover, cover !important;
+  background-position: center, center 50% !important;
+  color: #f3f6fa !important;
+  border-color: rgba(255, 255, 255, 0.10) !important;
+}
+
+.dashboard.hiyori-mode #clockCard .clock-top-bar {
+  margin-bottom: 2px;
+  align-items: center;
+}
+
+.hy-brand-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 700;
+  color: #1e293b;
+  letter-spacing: 0.03em;
+}
+
+.hy-brand-tag {
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 6px;
+  border: 1px solid rgba(30, 41, 59, 0.25);
+  color: #334155;
+  background: rgba(255, 255, 255, 0.48);
+}
+
+.hy-brand-sep {
+  color: rgba(30, 41, 59, 0.35);
+}
+
+.hy-brand-sub {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: #475569;
+}
+
+.dashboard.hiyori-mode #clockCard.is-night-banner .hy-brand-chip,
+:root[data-theme="dark"] .dashboard.hiyori-mode #clockCard .hy-brand-chip {
+  color: #f1f5f9;
+}
+
+.dashboard.hiyori-mode #clockCard.is-night-banner .hy-brand-tag,
+:root[data-theme="dark"] .dashboard.hiyori-mode #clockCard .hy-brand-tag {
+  border-color: rgba(255, 255, 255, 0.26);
+  color: #e2e8f0;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.dashboard.hiyori-mode #clockCard.is-night-banner .hy-brand-sub,
+:root[data-theme="dark"] .dashboard.hiyori-mode #clockCard .hy-brand-sub {
+  color: rgba(226, 232, 240, 0.72);
+}
+
+.dashboard.hiyori-mode #clockCard .sync-status {
+  font-size: 10.5px;
+  color: rgba(51, 65, 85, 0.72);
+}
+
+:root[data-theme="dark"] .dashboard.hiyori-mode #clockCard .sync-status,
+.dashboard.hiyori-mode #clockCard.is-night-banner .sync-status {
+  color: rgba(226, 232, 240, 0.65);
+}
+
+.dashboard.hiyori-mode #clockCard .utility-btns {
+  background: rgba(255, 255, 255, 0.62) !important;
+  border: 1px solid rgba(30, 41, 59, 0.10) !important;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.08) !important;
+}
+
+.dashboard.hiyori-mode #clockCard .util-btn {
+  color: #334155 !important;
+}
+
+:root[data-theme="dark"] .dashboard.hiyori-mode #clockCard .utility-btns,
+.dashboard.hiyori-mode #clockCard.is-night-banner .utility-btns {
+  background: rgba(15, 23, 36, 0.56) !important;
+  border-color: rgba(255, 255, 255, 0.16) !important;
+}
+
+:root[data-theme="dark"] .dashboard.hiyori-mode #clockCard .util-btn,
+.dashboard.hiyori-mode #clockCard.is-night-banner .util-btn {
+  color: rgba(241, 245, 249, 0.88) !important;
+}
+
+.dashboard.hiyori-mode #clockCard .clock-hm {
+  font-size: clamp(54px, calc(74px * var(--clock-scale, 1.15) * 0.92), 108px) !important;
+  font-weight: 700 !important;
+  color: #161d26 !important;
+  text-shadow: none !important;
+  letter-spacing: -0.03em !important;
+}
+
+.dashboard.hiyori-mode #clockCard .clock-sec {
+  font-size: clamp(19px, calc(26px * var(--clock-scale, 1.15) * 0.9), 38px) !important;
+  color: #475569 !important;
+  font-weight: 500 !important;
+  margin-left: 6px !important;
+}
+
+.dashboard.hiyori-mode #clockCard .date-main {
+  font-size: 14.5px !important;
+  font-weight: 600 !important;
+  color: #1e293b !important;
+}
+
+.dashboard.hiyori-mode #clockCard .date-lunar {
+  font-size: 12.5px !important;
+  color: #475569 !important;
+}
+
+.dashboard.hiyori-mode #clockCard .date-sep {
+  color: rgba(51, 65, 85, 0.45) !important;
+}
+
+.dashboard.hiyori-mode #clockCard .clock-size-btn,
+.dashboard.hiyori-mode #clockCard .clock-face-chip {
+  background: rgba(255, 255, 255, 0.56) !important;
+  border-color: rgba(30, 41, 59, 0.14) !important;
+  color: #334155 !important;
+}
+
+:root[data-theme="dark"] .dashboard.hiyori-mode #clockCard .clock-hm,
+.dashboard.hiyori-mode #clockCard.is-night-banner .clock-hm {
+  color: #f4f6fa !important;
+  text-shadow: 0 2px 14px rgba(0, 0, 0, 0.35) !important;
+}
+
+:root[data-theme="dark"] .dashboard.hiyori-mode #clockCard .clock-sec,
+.dashboard.hiyori-mode #clockCard.is-night-banner .clock-sec {
+  color: rgba(226, 232, 240, 0.72) !important;
+}
+
+:root[data-theme="dark"] .dashboard.hiyori-mode #clockCard .date-main,
+.dashboard.hiyori-mode #clockCard.is-night-banner .date-main {
+  color: #e9eef5 !important;
+}
+
+:root[data-theme="dark"] .dashboard.hiyori-mode #clockCard .date-lunar,
+.dashboard.hiyori-mode #clockCard.is-night-banner .date-lunar {
+  color: rgba(203, 213, 225, 0.80) !important;
+}
+
+:root[data-theme="dark"] .dashboard.hiyori-mode #clockCard .clock-size-btn,
+:root[data-theme="dark"] .dashboard.hiyori-mode #clockCard .clock-face-chip,
+.dashboard.hiyori-mode #clockCard.is-night-banner .clock-size-btn,
+.dashboard.hiyori-mode #clockCard.is-night-banner .clock-face-chip {
+  background: rgba(15, 23, 36, 0.52) !important;
+  border-color: rgba(255, 255, 255, 0.18) !important;
+  color: #e2e8f0 !important;
+}
+
+.dashboard.hiyori-mode #clockCard .clock-date-bar {
+  max-width: 66%;
+}
+
+.dashboard.hiyori-mode #clockCard .clock-analog-view {
+  max-width: 66%;
+}
+
+/* ==================== 2. LEFT MAIN CAROUSEL: STOCKS / YOUTUBE / PHOTOS ==================== */
+.dashboard.hiyori-mode #mediaCard {
+  grid-column: 1;
+  grid-row: 2;
+  padding: 12px 14px !important;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.dashboard.hiyori-mode #mediaCard .mode-switch {
+  background: rgba(30, 41, 59, 0.06) !important;
+  border: 1px solid var(--hy-border) !important;
+  box-shadow: none !important;
+}
+
+:root[data-theme="dark"] .dashboard.hiyori-mode #mediaCard .mode-switch {
+  background: rgba(255, 255, 255, 0.07) !important;
+}
+
+.dashboard.hiyori-mode #mediaCard .mode-btn {
+  color: var(--hy-ink-2) !important;
+  font-size: 12.5px;
+}
+
+.dashboard.hiyori-mode #mediaCard .mode-btn.active {
+  background: #ffffff !important;
+  color: #161d26 !important;
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.12) !important;
+}
+
+:root[data-theme="dark"] .dashboard.hiyori-mode #mediaCard .mode-btn.active {
+  background: rgba(255, 255, 255, 0.16) !important;
+  color: #f8fafc !important;
+}
+
+.stock-dot {
+  background: #22354a;
+}
+
+:root[data-theme="dark"] .stock-dot {
+  background: #e5a94c;
+}
+
+/* Stock Market Table */
+.stocks-stage {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  gap: 6px;
+}
+
+.stocks-meta-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11px;
+  color: var(--hy-ink-3);
+  padding: 0 4px;
+  flex-shrink: 0;
+}
+
+.stocks-table-wrap {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+.stocks-table-wrap::-webkit-scrollbar {
+  display: none;
+}
+
+.stocks-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.stocks-table th {
+  font-size: clamp(10.5px, calc(11px * var(--info-scale, 1.15)), 15px);
+  font-weight: 600;
+  color: var(--hy-ink-3);
+  text-align: right;
+  padding: 5px 8px 6px;
+  border-bottom: 1px solid var(--hy-border);
+  white-space: nowrap;
+}
+
+.stocks-table th:first-child,
+.stocks-table td:first-child {
+  text-align: left;
+}
+
+.stocks-table td {
+  padding: 7.5px 8px;
+  border-bottom: 1px solid var(--hy-border);
+  text-align: right;
+  font-size: clamp(12.5px, calc(14px * var(--info-scale, 1.15)), 21px);
+  font-weight: 600;
+  color: var(--hy-ink);
+  white-space: nowrap;
+}
+
+.stocks-table tr:last-child td {
+  border-bottom: none;
+}
+
+.stock-name-main {
+  font-weight: 700;
+  color: var(--hy-ink);
+  font-size: clamp(12.5px, calc(13.5px * var(--info-scale, 1.15)), 20px);
+}
+
+.stock-name-sym {
+  font-size: clamp(10px, calc(10.5px * var(--info-scale, 1.15)), 14px);
+  color: var(--hy-ink-3);
+  font-weight: 500;
+  margin-top: 1px;
+}
+
+.stock-chg-pill {
+  display: inline-block;
+  min-width: 68px;
+  padding: 2px 8px;
+  border-radius: 7px;
+  font-weight: 700;
+  font-size: clamp(11.5px, calc(12.5px * var(--info-scale, 1.15)), 18px);
+  text-align: right;
+}
+
+.stock-up {
+  color: var(--hy-up) !important;
+}
+
+.stock-down {
+  color: var(--hy-down) !important;
+}
+
+.stock-chg-pill.up {
+  background: var(--hy-up-bg);
+  color: var(--hy-up);
+}
+
+.stock-chg-pill.down {
+  background: var(--hy-down-bg);
+  color: var(--hy-down);
+}
+
+.stock-time-cell {
+  font-size: clamp(10px, calc(11px * var(--info-scale, 1.15)), 15px) !important;
+  color: var(--hy-ink-3) !important;
+  font-weight: 500 !important;
+}
+
+.dashboard.hiyori-mode #mediaCard .chip-btn {
+  background: rgba(30, 41, 59, 0.05) !important;
+  border-color: var(--hy-border) !important;
+  color: var(--hy-ink-2) !important;
+}
+
+.dashboard.hiyori-mode #mediaCard .chip-btn.active {
+  background: var(--hy-accent) !important;
+  border-color: var(--hy-accent) !important;
+  color: #ffffff !important;
+}
+
+:root[data-theme="dark"] .dashboard.hiyori-mode #mediaCard .chip-btn {
+  background: rgba(255, 255, 255, 0.07) !important;
+  color: #cbd5e1 !important;
+}
+
+:root[data-theme="dark"] .dashboard.hiyori-mode #mediaCard .chip-btn.active {
+  color: #12161c !important;
+}
+
+.dashboard.hiyori-mode #mediaCard .yt-search-input {
+  background: rgba(30, 41, 59, 0.04) !important;
+  color: var(--hy-ink) !important;
+  border-color: var(--hy-border) !important;
+}
+
+:root[data-theme="dark"] .dashboard.hiyori-mode #mediaCard .yt-search-input {
+  background: rgba(255, 255, 255, 0.06) !important;
+  color: #f1f5f9 !important;
+}
+
+.dashboard.hiyori-mode #mediaCard .ch-btn {
+  background: rgba(30, 41, 59, 0.05) !important;
+  border-color: var(--hy-border) !important;
+  color: var(--hy-ink-2) !important;
+}
+
+.dashboard.hiyori-mode #mediaCard .ch-btn.active {
+  background: var(--hy-accent) !important;
+  border-color: var(--hy-accent) !important;
+  color: #ffffff !important;
+}
+
+:root[data-theme="dark"] .dashboard.hiyori-mode #mediaCard .ch-btn.active {
+  color: #12161c !important;
+}
+
+/* ==================== 3. RIGHT COLUMN: TODAY WEATHER + 7-DAY SCHEDULE ==================== */
+.hiyori-right-stack {
+  grid-column: 2;
+  grid-row: 2;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 10px;
+  min-width: 0;
+  min-height: 0;
+}
+
+.dashboard.hiyori-mode #weatherCard {
+  padding: 13px 16px !important;
+  overflow: hidden !important;
+  justify-content: center;
+}
+
+.dashboard.hiyori-mode #weatherCard .loc-pill {
+  background: rgba(30, 41, 59, 0.05) !important;
+  border: 1px solid var(--hy-border) !important;
+  color: var(--hy-ink-2) !important;
+}
+
+.dashboard.hiyori-mode #weatherCard .loc-pill.active {
+  background: #ffffff !important;
+  border-color: rgba(34, 53, 74, 0.30) !important;
+  color: var(--hy-ink) !important;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08) !important;
+}
+
+:root[data-theme="dark"] .dashboard.hiyori-mode #weatherCard .loc-pill.active {
+  background: rgba(255, 255, 255, 0.14) !important;
+  border-color: rgba(229, 169, 76, 0.45) !important;
+  color: #f8fafc !important;
+}
+
+.dashboard.hiyori-mode #weatherCard .w-temp {
+  font-size: clamp(34px, calc(42px * var(--weather-scale, 1.15) * 0.94), 60px) !important;
+  color: var(--hy-ink) !important;
+  text-shadow: none !important;
+  font-weight: 700 !important;
+}
+
+.dashboard.hiyori-mode #weatherCard .w-icon {
+  font-size: clamp(34px, calc(42px * var(--weather-scale, 1.15) * 0.92), 56px) !important;
+}
+
+.dashboard.hiyori-mode #weatherCard .w-cond {
+  font-size: clamp(14px, calc(15px * var(--weather-scale, 1.15)), 22px) !important;
+  color: var(--hy-ink) !important;
+}
+
+.dashboard.hiyori-mode #weatherCard .w-feels {
+  font-size: clamp(11.5px, calc(12.5px * var(--weather-scale, 1.15)), 17px) !important;
+  color: var(--hy-ink-2) !important;
+}
+
+.dashboard.hiyori-mode #weatherCard .weather-today-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  border-top: 1px solid var(--hy-border);
+  padding-top: 8px;
+  margin-top: 4px;
+}
+
+.dashboard.hiyori-mode #weatherCard .w-metric {
+  flex-direction: row !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 5px !important;
+}
+
+.dashboard.hiyori-mode #weatherCard .w-metric-val {
+  color: var(--hy-ink) !important;
+}
+
+/* Hide 3-day grid inside compact today-focused Hiyori weather card */
+.dashboard.hiyori-mode #weatherCard .forecast-grid {
+  display: none !important;
+}
+
+/* Right-bottom calendar + schedule card */
+.dashboard.hiyori-mode #calendarCard {
+  padding: 12px 15px !important;
+  min-height: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.dashboard.hiyori-mode #calendarCard .cal-month-title {
+  color: var(--hy-ink) !important;
+  font-size: 16px !important;
+  min-width: 0;
+}
+
+.dashboard.hiyori-mode #calendarCard .cal-nav-btn,
+.dashboard.hiyori-mode #calendarCard .mini-pill {
+  background: rgba(30, 41, 59, 0.05) !important;
+  border-color: var(--hy-border) !important;
+  color: var(--hy-ink-2) !important;
+}
+
+.dashboard.hiyori-mode #calendarCard .cal-add-btn {
+  background: var(--hy-accent) !important;
+  border-color: var(--hy-accent) !important;
+  color: #ffffff !important;
+}
+
+:root[data-theme="dark"] .dashboard.hiyori-mode #calendarCard .cal-add-btn {
+  color: #12161c !important;
+}
+
+/* 7-day strip mode (default in Hiyori) */
+.hy-week-strip {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.hy-week-day {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding: 6px 2px;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--hy-ink);
+  cursor: pointer;
+  font-family: inherit;
+  position: relative;
+}
+
+.hy-week-day:hover {
+  background: rgba(30, 41, 59, 0.06);
+}
+
+.hy-wd-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--hy-ink-3);
+}
+
+.hy-wd-num {
+  font-size: 17px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+}
+
+.hy-week-day.sunday .hy-wd-label,
+.hy-week-day.is-holiday .hy-wd-num {
+  color: var(--hy-up);
+}
+
+.hy-week-day.today {
+  background: #22354a;
+  color: #ffffff;
+}
+
+:root[data-theme="dark"] .hy-week-day.today {
+  background: #e5a94c;
+  color: #12161c;
+}
+
+.hy-week-day.today .hy-wd-label {
+  color: rgba(255, 255, 255, 0.78);
+}
+
+:root[data-theme="dark"] .hy-week-day.today .hy-wd-label {
+  color: rgba(18, 22, 28, 0.75);
+}
+
+.hy-week-day.selected:not(.today) {
+  border-color: var(--hy-accent);
+  background: rgba(34, 53, 74, 0.10);
+}
+
+.hy-week-dot {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: #ea580c;
+  position: absolute;
+  bottom: 3px;
+}
+
+.dashboard.hiyori-mode #calendarCard.is-week-mode .cal-weekdays,
+.dashboard.hiyori-mode #calendarCard.is-week-mode .cal-grid {
+  display: none !important;
+}
+
+.dashboard.hiyori-mode #calendarCard:not(.is-week-mode) .hy-week-strip {
+  display: none !important;
+}
+
+.dashboard.hiyori-mode #calendarCard .cal-cell {
+  color: var(--hy-ink) !important;
+}
+
+.dashboard.hiyori-mode #calendarCard .cal-cell.today {
+  background: #22354a !important;
+  border-color: #22354a !important;
+  color: #ffffff !important;
+}
+
+.dashboard.hiyori-mode #calendarCard .cal-cell.today .cal-day-num {
+  color: #ffffff !important;
+}
+
+:root[data-theme="dark"] .dashboard.hiyori-mode #calendarCard .cal-cell.today {
+  background: #e5a94c !important;
+  border-color: #e5a94c !important;
+}
+
+:root[data-theme="dark"] .dashboard.hiyori-mode #calendarCard .cal-cell.today .cal-day-num {
+  color: #12161c !important;
+}
+
+.dashboard.hiyori-mode #calendarCard .schedule-block {
+  border-top: 1px solid var(--hy-border);
+  padding-top: 7px;
+  min-height: 0;
+  flex: 1;
+}
+
+.dashboard.hiyori-mode #calendarCard .event-item {
+  border-bottom: 1px solid var(--hy-border) !important;
+  padding: 5px 4px !important;
+  color: var(--hy-ink) !important;
+}
+
+.dashboard.hiyori-mode #calendarCard .event-title {
+  color: var(--hy-ink) !important;
+}
+
+.dashboard.hiyori-mode #calendarCard .event-when {
+  color: var(--hy-ink-2) !important;
+}
+
+.dashboard.hiyori-mode #calendarCard .event-empty {
+  color: var(--hy-ink-3) !important;
+  padding: 12px 6px !important;
+}
+
+/* ==================== 4. BOTTOM FULL-WIDTH COMPACT NEWS / BUS TICKER BAR ==================== */
+.dashboard.hiyori-mode #newsCard {
+  grid-column: 1 / -1;
+  grid-row: 3;
+  flex-direction: row !important;
+  align-items: center !important;
+  gap: 10px !important;
+  padding: 0 12px !important;
+  border-radius: 14px !important;
+  overflow: visible !important;
+  position: relative;
+}
+
+.dashboard.hiyori-mode #newsCard .news-header {
+  margin-bottom: 0 !important;
+  width: 100%;
+  flex-wrap: nowrap;
+}
+
+.dashboard.hiyori-mode #newsCard .card-title {
+  display: none !important;
+}
+
+.dashboard.hiyori-mode #newsCard .news-tab {
+  font-size: 11.5px !important;
+  height: 26px !important;
+  padding: 0 9px !important;
+  color: var(--hy-ink-2) !important;
+}
+
+.dashboard.hiyori-mode #newsCard .news-tab.active,
+.dashboard.hiyori-mode #newsCard .news-tab.schedule-tab.active,
+.dashboard.hiyori-mode #newsCard .news-tab.bus-tab.active {
+  background: var(--hy-accent) !important;
+  border-color: var(--hy-accent) !important;
+  color: #ffffff !important;
+}
+
+:root[data-theme="dark"] .dashboard.hiyori-mode #newsCard .news-tab.active,
+:root[data-theme="dark"] .dashboard.hiyori-mode #newsCard .news-tab.schedule-tab.active,
+:root[data-theme="dark"] .dashboard.hiyori-mode #newsCard .news-tab.bus-tab.active {
+  color: #12161c !important;
+}
+
+.dashboard.hiyori-mode #newsCard .news-list {
+  flex: 1 !important;
+  min-width: 0;
+  overflow: hidden !important;
+  max-height: 30px;
+}
+
+.dashboard.hiyori-mode #newsCard .news-item {
+  display: none !important;
+  border: none !important;
+  padding: 2px 6px !important;
+}
+
+.dashboard.hiyori-mode #newsCard .news-item:first-child {
+  display: grid !important;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 8px;
+}
+
+.dashboard.hiyori-mode #newsCard .news-headline {
+  color: var(--hy-ink) !important;
+  font-size: 13px !important;
+}
+
+.dashboard.hiyori-mode #newsCard .news-time {
+  color: var(--hy-ink-3) !important;
+}
+
+/* Bus popup drawer floating neatly above the bottom ticker bar */
+.dashboard.hiyori-mode #newsCard.bus-active .bus-block {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 52px;
+  max-height: 320px;
+  z-index: 40;
+  background: var(--hy-card-solid);
+  border: 1px solid var(--hy-border);
+  border-radius: 16px;
+  padding: 12px 14px;
+  box-shadow: 0 -8px 32px rgba(15, 23, 42, 0.18);
+  -webkit-backdrop-filter: blur(18px);
+  backdrop-filter: blur(18px);
+}
+
+.dashboard.hiyori-mode #newsCard .news-skeleton {
+  padding: 4px 6px !important;
+  font-size: 12.5px !important;
+  color: var(--hy-ink-3) !important;
+  text-align: left !important;
+}
+
+.dashboard.hiyori-mode #newsCard .card-scale-quick {
+  display: none !important;
+}
+
+.dashboard.hiyori-mode #newsCard .rotate-track {
+  display: none !important;
+}
+
+/* Override solid/night standby safety */
+:root[data-night="1"] .dashboard.hiyori-mode .card,
+:root[data-night="1"] .dashboard.hiyori-mode #clockCard {
+  background: #000000 !important;
+  background-image: none !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
