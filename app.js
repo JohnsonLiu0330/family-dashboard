@@ -9,6 +9,7 @@
 
   const REFRESH_INTERVAL_MS = 10 * 60 * 1000; // 10 分鐘
   const BUS_REFRESH_INTERVAL_MS = 60 * 1000;  // 公車動態 60 秒更新
+  const STOCKS_REFRESH_INTERVAL_MS = 2 * 60 * 1000; // 市場行情 2 分鐘更新
   const NEWS_ROTATE_MS = 15 * 1000;           // 15 秒輪播新聞分類
   const STORAGE_KEY = 'family_dashboard_config_v1';
 
@@ -42,6 +43,16 @@
     rightTopPct: 70
   };
 
+  const DEFAULT_STOCK_WATCHLIST_TEXT = [
+    '^TWII|加權指數',
+    '2330.TW|台積電',
+    '2454.TW|聯發科',
+    '2344.TW|華邦電',
+    '8299.TWO|群聯',
+    'MU|美光',
+    '^SOX|費城半導體'
+  ].join('\n');
+
   const DEFAULT_CONFIG = {
     gasUrl: '',
     gasToken: '',
@@ -49,6 +60,7 @@
     loc1Fallback: { name: '新北永和', lat: 25.0080, lon: 121.5150 },
     loc2: { name: '桃園龜山', lat: 25.0422, lon: 121.3755 },
     photoAlbumsText: '',        // Google 相簿共享連結（一行一個）
+    stockWatchlistText: DEFAULT_STOCK_WATCHLIST_TEXT,
     photoInterval: 20,          // seconds
     photoOrder: 'shuffle',      // 'shuffle' | 'sequential'
     favoritePhotos: [],         // 本機精選收藏（最多 300 筆）
@@ -103,6 +115,13 @@
     busError: '',
     busPickerTab: 'nearby',      // 'nearby' | 'stop' | 'route'
     busRouteDrill: null,         // { routeId, routeName, desc, goLabel, backLabel, goStops, backStops, dir }
+
+    // Stocks
+    stockItems: null,
+    stocksLive: false,
+    stocksUpdatedAt: 0,
+    stocksLoading: false,
+    stocksNote: '',
 
     // News & Live Info Tabs
     newsCategory: 'taiwan',      // 'schedule' | 'taiwan' | 'intl' | 'bus'
@@ -356,6 +375,7 @@
         rawLayout.leftWeatherPct = DEFAULT_LAYOUT.leftWeatherPct;
       }
       const validWatches = normalizeBusWatches(parsed.busWatches);
+      const stockWatchlistText = String(parsed.stockWatchlistText || DEFAULT_STOCK_WATCHLIST_TEXT).trim() || DEFAULT_STOCK_WATCHLIST_TEXT;
       const busMode = validWatches.length > 0 && parsed.busMode === 'watch' ? 'watch' : 'nearby';
       const themeMode = normalizeThemeMode(parsed.themeMode);
       const solidPowerSave = !!parsed.solidPowerSave;
@@ -375,6 +395,7 @@
         ...structuredCloneSafe(DEFAULT_CONFIG),
         ...parsed,
         photoAlbumsText: migratedAlbums,
+        stockWatchlistText,
         favoritePhotos: validFavorites,
         layoutVersion: 4,
         themeMode,
@@ -1583,8 +1604,77 @@
     }).join('');
     const upd = $('stocksUpdatedAt');
     if (upd) {
-      const now = new Date();
-      upd.textContent = `${pad2(now.getHours())}:${pad2(now.getMinutes())} 參考`;
+      if (state.stocksLoading) {
+        upd.textContent = '更新中…';
+      } else {
+        const now = state.stocksUpdatedAt ? new Date(state.stocksUpdatedAt) : new Date();
+        upd.textContent = `${pad2(now.getHours())}:${pad2(now.getMinutes())} ${state.stocksLive ? '更新' : '參考'}`;
+      }
+    }
+    const note = $('stocksSourceNote');
+    if (note) {
+      if (state.stocksNote) {
+        note.textContent = state.stocksNote;
+      } else if (state.stocksLive) {
+        note.textContent = '即時報價（台股紅漲綠跌 · Yahoo Finance 延遲報價）';
+      } else if (!config.gasUrl) {
+        note.textContent = '參考行情示意（台股紅漲綠跌 · 設定 GAS v2.11 後自動抓即時報價）';
+      } else {
+        note.textContent = '參考行情示意（台股紅漲綠跌 · 請更新部署 GAS v2.11 啟用即時報價）';
+      }
+    }
+  }
+
+  function getStocksSymbolsParam() {
+    return String(config.stockWatchlistText || DEFAULT_STOCK_WATCHLIST_TEXT)
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter(Boolean)
+      .slice(0, 15)
+      .join(',');
+  }
+
+  async function refreshStocksRealtime(silent = false) {
+    if (!config.gasUrl) {
+      state.stocksLive = false;
+      state.stocksNote = '';
+      renderStocksTable();
+      return;
+    }
+    if (state.stocksLoading) return;
+    state.stocksLoading = true;
+    const btnRef = $('btnStocksRefresh');
+    if (btnRef) btnRef.classList.add('spinning');
+    if (!silent) renderStocksTable();
+
+    try {
+      const params = new URLSearchParams({
+        action: 'stocks',
+        token: config.gasToken || '',
+        symbols: getStocksSymbolsParam()
+      });
+      const res = await fetchWithTimeout(`${config.gasUrl}?${params.toString()}`, 15000);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      if (data.error) throw new Error(data.error);
+      if (Array.isArray(data.items) && data.items.length > 0) {
+        state.stockItems = data.items;
+        state.stocksLive = true;
+        state.stocksUpdatedAt = Date.now();
+        state.stocksNote = '';
+      } else if (data.ok && !Array.isArray(data.items)) {
+        state.stocksLive = false;
+        state.stocksNote = '參考行情示意（偵測為舊版 GAS，請更新部署 v2.11 啟用即時報價）';
+      }
+    } catch (e) {
+      console.warn('市場行情更新失敗：', e);
+      if (!state.stocksLive) {
+        state.stocksNote = '參考行情示意（目前無法連線報價來源）';
+      }
+    } finally {
+      state.stocksLoading = false;
+      if (btnRef) btnRef.classList.remove('spinning');
+      renderStocksTable();
     }
   }
 
@@ -3950,7 +4040,7 @@
 
     try {
       await detectGpsLocation();
-      await Promise.allSettled([refreshWeather(), syncFromGas(), refreshBusRealtime(true)]);
+      await Promise.allSettled([refreshWeather(), syncFromGas(), refreshBusRealtime(true), refreshStocksRealtime(true)]);
     } finally {
       state.refreshingAll = false;
       state.nextRefreshAt = Date.now() + REFRESH_INTERVAL_MS;
@@ -4536,6 +4626,7 @@
 
     pendingBusWatches = structuredCloneSafe(config.busWatches || []);
     if ($('setBusNearbyFilter')) $('setBusNearbyFilter').value = config.busNearbyFilter || '';
+    if ($('setStockWatchlist')) $('setStockWatchlist').value = config.stockWatchlistText || DEFAULT_STOCK_WATCHLIST_TEXT;
     renderBusWatchSettingsList();
     state.busRouteDrill = null;
     if ($('busRouteDirBar')) $('busRouteDirBar').classList.add('hidden');
@@ -5020,7 +5111,10 @@
       const res = await fetch(`${url}?${params.toString()}`);
       const json = await res.json();
       if (json.ok) {
-        if (json.supportsCalendarWrite) {
+        if (json.supportsStocks) {
+          const vNote = json.videoCount > 0 ? `，含 ${json.videoCount} 部影片／原況` : '';
+          out.textContent = `✅ 連線成功（GAS v${json.gasVersion || '2.11'} · 即時報價 · 行事曆寫入提醒 · 公車即時 · YT 搜尋 · 日曆：${json.calendarName || '家庭'} · Google 相簿：${json.albumCount ?? 0} 本共 ${json.photoCount ?? 0} 張（每批 ${json.batchSize || 100} 張${vNote}））`;
+        } else if (json.supportsCalendarWrite) {
           const vNote = json.videoCount > 0 ? `，含 ${json.videoCount} 部影片／原況` : '';
           out.textContent = `✅ 連線成功（GAS v${json.gasVersion || '2.9'} · 行事曆寫入提醒 · 公車即時 · YT 搜尋 · 日曆：${json.calendarName || '家庭'} · Google 相簿：${json.albumCount ?? 0} 本共 ${json.photoCount ?? 0} 張（每批 ${json.batchSize || 100} 張${vNote}））`;
         } else if (json.supportsBus) {
@@ -5049,6 +5143,9 @@
     config.gasUrl = $('setGasUrl').value.trim();
     config.gasToken = $('setGasToken').value.trim();
     config.photoAlbumsText = $('setPhotoAlbums').value.trim();
+    if ($('setStockWatchlist')) {
+      config.stockWatchlistText = $('setStockWatchlist').value.trim() || DEFAULT_STOCK_WATCHLIST_TEXT;
+    }
     const nextAlbumsSig = getConfiguredAlbumUrlsParam(config.photoAlbumsText);
     config.photoInterval = parseInt($('setPhotoInterval').value, 10) || 20;
     config.photoOrder = $('setPhotoOrder').value;
@@ -5810,6 +5907,14 @@
     if ($('btnBusRefresh')) {
       $('btnBusRefresh').addEventListener('click', () => refreshBusRealtime(false));
     }
+    if ($('btnStocksRefresh')) {
+      $('btnStocksRefresh').addEventListener('click', () => refreshStocksRealtime(false));
+    }
+    if ($('btnResetStocks')) {
+      $('btnResetStocks').addEventListener('click', () => {
+        if ($('setStockWatchlist')) $('setStockWatchlist').value = DEFAULT_STOCK_WATCHLIST_TEXT;
+      });
+    }
     if ($('btnBusConfig')) {
       $('btnBusConfig').addEventListener('click', () => openSettingsModal('bus'));
     }
@@ -6360,6 +6465,13 @@
         setMediaMode(state.mediaMode === 'stocks' ? 'photos' : 'stocks');
       }
     }, 5000));
+
+    // 2-minute live stocks sync (when stocks pane visible & awake)
+    activeIntervals.push(setInterval(() => {
+      if (state.mediaMode === 'stocks' && !state.nightActive && !document.hidden && config.gasUrl) {
+        refreshStocksRealtime(true);
+      }
+    }, STOCKS_REFRESH_INTERVAL_MS));
 
     // 10-minute full cloud data sync
     activeIntervals.push(setInterval(refreshAllData, REFRESH_INTERVAL_MS));

@@ -12,8 +12,8 @@
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/svg+xml" href="./icon.svg" />
   <link rel="apple-touch-icon" href="./icon.svg" />
-  <link rel="stylesheet" href="./styles.css?v=20270101b" />
-  <link rel="stylesheet" href="./hiyori.css?v=20270101b" />
+  <link rel="stylesheet" href="./styles.css?v=20270101c" />
+  <link rel="stylesheet" href="./hiyori.css?v=20270101c" />
 </head>
 <body>
   <div id="app" class="dashboard hiyori-mode">
@@ -217,8 +217,11 @@
         <!-- STAGE: STOCK MARKET VIEW -->
         <div id="stocksPane" class="media-stage stocks-stage">
           <div class="stocks-meta-bar">
-            <span id="stocksSourceNote">參考行情示意（台股紅漲綠跌 · 可於 GAS 接即時報價）</span>
-            <span id="stocksUpdatedAt">--:-- 更新</span>
+            <span id="stocksSourceNote">參考行情示意（台股紅漲綠跌 · 部署 GAS v2.11 後自動更新即時報價）</span>
+            <span style="display:inline-flex;align-items:center;gap:6px;">
+              <span id="stocksUpdatedAt">--:-- 更新</span>
+              <button id="btnStocksRefresh" class="bus-icon-btn" type="button" title="更新市場行情" aria-label="更新市場行情">↻</button>
+            </span>
           </div>
           <div class="stocks-table-wrap">
             <table class="stocks-table" aria-label="市場行情">
@@ -683,7 +686,7 @@
   <div id="settingsModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
     <div class="modal-box settings-modal-box">
       <header class="modal-header">
-        <h3>看板設定 <span class="version-badge">v2.21</span></h3>
+        <h3>看板設定 <span class="version-badge">v2.22</span></h3>
         <button id="btnCloseSettings" class="modal-close" type="button">✕</button>
       </header>
 
@@ -692,6 +695,7 @@
         <button class="s-tab" data-stab="photos" type="button">🖼️ 家庭相簿</button>
         <button class="s-tab" data-stab="weather" type="button">⛅ 天氣地點</button>
         <button class="s-tab" data-stab="bus" type="button">🚌 公車動態</button>
+        <button class="s-tab" data-stab="stocks" type="button">📈 市場行情</button>
         <button class="s-tab" data-stab="youtube" type="button">📺 YouTube</button>
         <button class="s-tab" data-stab="night" type="button">🎨 外觀與夜間</button>
       </div>
@@ -779,6 +783,17 @@
           <div id="busPickerStatus" class="s-hint hidden"></div>
           <div id="busRouteDirBar" class="bus-route-dir-bar hidden"></div>
           <ul id="busPickerResults" class="bus-picker-results"></ul>
+        </div>
+
+        <!-- TAB: STOCKS -->
+        <div id="stab-stocks" class="s-panel">
+          <p class="s-hint">透過 GAS v2.11 抓取 <strong>Yahoo Finance 免金鑰報價</strong>（台股慣例紅漲綠跌，90 秒快取，白天每 2 分鐘自動更新）。未部署 GAS v2.11 時自動顯示參考示意數據。</p>
+          <label class="field-label" for="setStockWatchlist">自訂追蹤標的（一行一筆，格式：<code>代號|中文名稱</code>，最多 15 筆）</label>
+          <textarea id="setStockWatchlist" class="text-input textarea-input" rows="7" placeholder="^TWII|加權指數&#10;2330.TW|台積電&#10;2454.TW|聯發科&#10;2344.TW|華邦電&#10;8299.TWO|群聯&#10;MU|美光&#10;^SOX|費城半導體"></textarea>
+          <div class="inline-actions">
+            <button id="btnResetStocks" class="chip-btn" type="button">恢復預設 7 檔標的</button>
+          </div>
+          <p class="s-hint">提示：台股上市加 <code>.TW</code>（例 <code>0050.TW</code>）、上櫃加 <code>.TWO</code>（例 <code>8299.TWO</code>），美股直接填代號（例 <code>NVDA</code>、<code>TSM</code>）。</p>
         </div>
 
         <!-- TAB: YOUTUBE -->
@@ -937,7 +952,7 @@
     </div>
   </div>
 
-  <script src="./holidays-tw.js?v=20270101b"></script>
-  <script src="./app.js?v=20270101b"></script>
+  <script src="./holidays-tw.js?v=20270101c"></script>
+  <script src="./app.js?v=20270101c"></script>
 </body>
 </html>

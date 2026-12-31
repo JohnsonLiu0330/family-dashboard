@@ -14,7 +14,7 @@
  * ============================================================================
  */
 
-const GAS_VERSION = '2.10';
+const GAS_VERSION = '2.11';
 
 // ★★★ 請修改以下設定 ★★★
 const CONFIG = {
@@ -98,6 +98,7 @@ function doGet(e) {
         supportsPhotoLocation: true,
         supportsBus: true,
         supportsCalendarWrite: true,
+        supportsStocks: true,
         calendarFound: !!cal,
         calendarName: cal ? cal.getName() : '未找到「' + CONFIG.CALENDAR_NAME + '」',
         albumCount: albumUrls.length,
@@ -155,6 +156,10 @@ function doGet(e) {
 
     if (action === 'photoLocation') {
       return jsonResponse(handlePhotoLocationAction(params));
+    }
+
+    if (action === 'stocks') {
+      return jsonResponse(handleStocksAction(params));
     }
 
     // 預設 action === 'all'
@@ -2445,6 +2450,135 @@ function testPhotoLocation() {
     const res = fetchPhotoLocationByShareInfo(parsed.albumId, parsed.mediaKey, parsed.authKey);
     Logger.log('[' + (i + 1) + '] ' + (it.date || '') + ' -> location="' + res.location + '", hasCoords=' + res.hasCoords);
   }
+}
+
+// ==================== 8. 市場行情即時報價（Yahoo Finance v8 Chart 免金鑰平行查詢） ====================
+const DEFAULT_STOCK_WATCHLIST = [
+  { symbol: '^TWII', name: '加權指數', display: 'TAIEX' },
+  { symbol: '2330.TW', name: '台積電', display: '2330' },
+  { symbol: '2454.TW', name: '聯發科', display: '2454' },
+  { symbol: '2344.TW', name: '華邦電', display: '2344' },
+  { symbol: '8299.TWO', name: '群聯', display: '8299' },
+  { symbol: 'MU', name: '美光', display: 'MU' },
+  { symbol: '^SOX', name: '費城半導體', display: 'SOX' }
+];
+
+const STOCK_NAME_MAP = {
+  '^TWII': { name: '加權指數', display: 'TAIEX' },
+  '2330.TW': { name: '台積電', display: '2330' },
+  '2454.TW': { name: '聯發科', display: '2454' },
+  '2317.TW': { name: '鴻海', display: '2317' },
+  '2344.TW': { name: '華邦電', display: '2344' },
+  '8299.TWO': { name: '群聯', display: '8299' },
+  '0050.TW': { name: '元大台灣50', display: '0050' },
+  '0056.TW': { name: '元大高股息', display: '0056' },
+  '00878.TW': { name: '國泰永續高股息', display: '00878' },
+  'MU': { name: '美光', display: 'MU' },
+  'NVDA': { name: '輝達', display: 'NVDA' },
+  'AAPL': { name: '蘋果', display: 'AAPL' },
+  'TSM': { name: '台積電 ADR', display: 'TSM' },
+  '^SOX': { name: '費城半導體', display: 'SOX' },
+  '^GSPC': { name: 'S&P 500', display: 'SPX' },
+  '^IXIC': { name: '那斯達克', display: 'IXIC' }
+};
+
+function parseStockWatchlistParam(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return DEFAULT_STOCK_WATCHLIST.slice();
+  const entries = s.split(/[,;\n]+/).map(function (line) { return line.trim(); }).filter(Boolean);
+  const out = [];
+  const seen = {};
+  for (let i = 0; i < entries.length && out.length < 15; i++) {
+    const parts = entries[i].split('|');
+    const sym = String(parts[0] || '').trim().toUpperCase();
+    if (!sym || !/^[A-Z0-9.\-^=]+$/.test(sym) || seen[sym]) continue;
+    seen[sym] = true;
+    const known = STOCK_NAME_MAP[sym] || null;
+    const customName = parts.length > 1 ? String(parts[1] || '').trim() : '';
+    const display = sym.replace(/\.(TW|TWO)$/i, '').replace(/^\^/, '');
+    out.push({
+      symbol: sym,
+      name: customName || (known ? known.name : display),
+      display: known ? known.display : display
+    });
+  }
+  return out.length ? out : DEFAULT_STOCK_WATCHLIST.slice();
+}
+
+function handleStocksAction(params) {
+  const list = parseStockWatchlistParam(params.symbols);
+  const cacheKey = 'stocks_v1_' + list.map(function (x) { return x.symbol; }).join('_').slice(0, 120);
+  const cache = CacheService.getScriptCache();
+  const cached = cache.get(cacheKey);
+  if (cached) {
+    try {
+      const parsed = JSON.parse(cached);
+      if (parsed && Array.isArray(parsed.items)) return parsed;
+    } catch (ce) {}
+  }
+
+  const reqs = list.map(function (it) {
+    return {
+      url: 'https://query1.finance.yahoo.com/v8/finance/chart/' + encodeURIComponent(it.symbol) + '?interval=1d&range=2d',
+      method: 'get',
+      muteHttpExceptions: true,
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (compatible; FamilyDashboard/2.11)',
+        'Accept': 'application/json'
+      }
+    };
+  });
+
+  let responses = [];
+  try {
+    responses = UrlFetchApp.fetchAll(reqs);
+  } catch (e) {
+    return { ok: false, gasVersion: GAS_VERSION, error: '無法連線報價來源：' + String(e) };
+  }
+
+  const items = [];
+  for (let i = 0; i < list.length; i++) {
+    const def = list[i];
+    const resp = responses[i];
+    if (!resp || resp.getResponseCode() !== 200) continue;
+    try {
+      const json = JSON.parse(resp.getContentText());
+      const res = json && json.chart && json.chart.result && json.chart.result[0];
+      if (!res || !res.meta) continue;
+      const meta = res.meta;
+      const price = Number(meta.regularMarketPrice);
+      const prevClose = Number(meta.chartPreviousClose || meta.previousClose);
+      if (!isFinite(price)) continue;
+      const hasPrev = isFinite(prevClose) && prevClose > 0;
+      const chg = hasPrev ? (price - prevClose) : 0;
+      const pct = hasPrev ? ((chg / prevClose) * 100) : 0;
+      const mktTime = meta.regularMarketTime ? new Date(Number(meta.regularMarketTime) * 1000) : new Date();
+      const timeStr = Utilities.formatDate(mktTime, 'Asia/Taipei', 'MM/dd HH:mm');
+      items.push({
+        symbol: def.display,
+        rawSymbol: def.symbol,
+        name: def.name || meta.shortName || def.display,
+        price: Number(price.toFixed(2)),
+        chg: Number(chg.toFixed(2)),
+        pct: Number(pct.toFixed(2)),
+        time: timeStr
+      });
+    } catch (pe) {}
+  }
+
+  const payload = {
+    ok: true,
+    gasVersion: GAS_VERSION,
+    live: items.length > 0,
+    updatedAt: new Date().toISOString(),
+    items: items
+  };
+  if (items.length > 0) {
+    try {
+      cache.put(cacheKey, JSON.stringify(payload), 90);
+    } catch (ce) {}
+  }
+  return payload;
 }
 
 
