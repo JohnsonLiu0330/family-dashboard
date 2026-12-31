@@ -60,6 +60,8 @@
     glassBgCustomUrl: '',       // 自訂圖片 HTTPS URL 或壓縮後的 data URL
     clockMode: 'digital',       // 'digital' | 'analog'
     clockScale: 1.15,           // 0.80 - 1.50
+    weatherScale: 1.15,         // 0.85 - 1.45
+    infoScale: 1.15,            // 0.85 - 1.45
     digitalFace: 'modern',      // 'modern' | 'flip' | 'led'
     analogFace: 'classic',      // 'classic' | 'minimal' | 'railway' | 'pilot'
     busMode: 'nearby',          // 'nearby' | 'watch'
@@ -172,6 +174,13 @@
     return Math.round(clamped * 20) / 20;
   }
 
+  function normalizePanelScale(val, fallback = 1.15) {
+    const n = Number(val);
+    if (!Number.isFinite(n)) return fallback;
+    const clamped = Math.min(1.45, Math.max(0.85, n));
+    return Math.round(clamped * 20) / 20;
+  }
+
   function normalizeThemeMode(val) {
     if (val === 'light' || val === 'dark' || val === 'system') return val;
     return DEFAULT_CONFIG.themeMode;
@@ -185,7 +194,11 @@
   }
 
   function normalizeGlassBgPreset(val) {
-    if (val === 'coast' || val === 'dawn' || val === 'forest' || val === 'none' || val === 'custom') {
+    if (
+      val === 'coast' || val === 'dawn' || val === 'forest' ||
+      val === 'cloud' || val === 'linen' || val === 'sakura' || val === 'glacier' ||
+      val === 'none' || val === 'custom'
+    ) {
       return val;
     }
     return DEFAULT_CONFIG.glassBgPreset;
@@ -243,6 +256,22 @@
     forest: {
       label: '森霧松青',
       bg: () => buildLandscapeSvgDataUri('#2f4247', '#4a6468', '#a9beb5', '#395253', '#2a3e40', '#1d2d2f', '#2f4547', '#152124', '#dbe8dc')
+    },
+    cloud: {
+      label: '晴空雲海',
+      bg: () => buildLandscapeSvgDataUri('#7fb0dc', '#b8d7f0', '#eef4fa', '#9ebfd9', '#81a6c7', '#6c92b5', '#a9cbe6', '#6990b5', '#fff7e6')
+    },
+    linen: {
+      label: '暖白晨霧',
+      bg: () => buildLandscapeSvgDataUri('#cfc6b8', '#e6dfd3', '#f7f3eb', '#d2c7b8', '#bfb2a0', '#a69885', '#d9cfc1', '#9c8f7d', '#fff3d6')
+    },
+    sakura: {
+      label: '淡粉朝霞',
+      bg: () => buildLandscapeSvgDataUri('#c4a9b9', '#e2cbd6', '#f7e7e1', '#c7aebc', '#aa94a8', '#8d7b92', '#cbb3c1', '#7d6e84', '#ffe9dc')
+    },
+    glacier: {
+      label: '冰川青嵐',
+      bg: () => buildLandscapeSvgDataUri('#8cb8c4', '#bedbe0', '#e9f3f3', '#9ac0c8', '#7ba4ae', '#618994', '#9ec5cd', '#577c87', '#f0fbfa')
     },
     none: {
       label: '極簡無圖',
@@ -332,6 +361,8 @@
       const glassBgCustomUrl = sanitizeBgUrl(parsed.glassBgCustomUrl);
       const clockMode = parsed.clockMode === 'analog' ? 'analog' : 'digital';
       const clockScale = normalizeClockScale(parsed.clockScale);
+      const weatherScale = normalizePanelScale(parsed.weatherScale, DEFAULT_CONFIG.weatherScale);
+      const infoScale = normalizePanelScale(parsed.infoScale, DEFAULT_CONFIG.infoScale);
       const digitalFace = DIGITAL_FACES.some((f) => f.id === parsed.digitalFace) ? parsed.digitalFace : 'modern';
       const analogFace = ANALOG_FACES.some((f) => f.id === parsed.analogFace) ? parsed.analogFace : 'classic';
       const ytChannels = Array.isArray(parsed.ytChannels) && parsed.ytChannels.length
@@ -350,6 +381,8 @@
         glassBgCustomUrl,
         clockMode,
         clockScale,
+        weatherScale,
+        infoScale,
         digitalFace,
         analogFace,
         busMode,
@@ -764,6 +797,42 @@
       document.documentElement.style.setProperty('--clock-scale', String(sc));
     }
     return sc;
+  }
+
+  function applyWeatherScaleVar(scaleVal = config.weatherScale) {
+    const sc = normalizePanelScale(scaleVal, DEFAULT_CONFIG.weatherScale);
+    if (document.documentElement && document.documentElement.style && typeof document.documentElement.style.setProperty === 'function') {
+      document.documentElement.style.setProperty('--weather-scale', String(sc));
+    }
+    if ($('btnWeatherSmaller')) $('btnWeatherSmaller').disabled = sc <= 0.851;
+    if ($('btnWeatherLarger')) $('btnWeatherLarger').disabled = sc >= 1.449;
+    return sc;
+  }
+
+  function applyInfoScaleVar(scaleVal = config.infoScale) {
+    const sc = normalizePanelScale(scaleVal, DEFAULT_CONFIG.infoScale);
+    if (document.documentElement && document.documentElement.style && typeof document.documentElement.style.setProperty === 'function') {
+      document.documentElement.style.setProperty('--info-scale', String(sc));
+    }
+    if ($('btnInfoSmaller')) $('btnInfoSmaller').disabled = sc <= 0.851;
+    if ($('btnInfoLarger')) $('btnInfoLarger').disabled = sc >= 1.449;
+    return sc;
+  }
+
+  function adjustWeatherScale(delta) {
+    const next = normalizePanelScale((config.weatherScale || DEFAULT_CONFIG.weatherScale) + delta, DEFAULT_CONFIG.weatherScale);
+    config.weatherScale = next;
+    applyWeatherScaleVar(next);
+    saveConfig();
+    showResizeToast(`天氣字體：${Math.round(next * 100)}%`, 1300);
+  }
+
+  function adjustInfoScale(delta) {
+    const next = normalizePanelScale((config.infoScale || DEFAULT_CONFIG.infoScale) + delta, DEFAULT_CONFIG.infoScale);
+    config.infoScale = next;
+    applyInfoScaleVar(next);
+    saveConfig();
+    showResizeToast(`即時資訊字體：${Math.round(next * 100)}%`, 1300);
   }
 
   function fitClockCardHeight() {
@@ -3996,6 +4065,8 @@
   let pendingDigitalFace = config.digitalFace;
   let pendingAnalogFace = config.analogFace;
   let pendingClockScale = normalizeClockScale(config.clockScale);
+  let pendingWeatherScale = normalizePanelScale(config.weatherScale, DEFAULT_CONFIG.weatherScale);
+  let pendingInfoScale = normalizePanelScale(config.infoScale, DEFAULT_CONFIG.infoScale);
 
   function setBusPickerStatus(msg) {
     const el = $('busPickerStatus');
@@ -4362,9 +4433,13 @@
     pendingDigitalFace = config.digitalFace;
     pendingAnalogFace = config.analogFace;
     pendingClockScale = normalizeClockScale(config.clockScale);
+    pendingWeatherScale = normalizePanelScale(config.weatherScale, DEFAULT_CONFIG.weatherScale);
+    pendingInfoScale = normalizePanelScale(config.infoScale, DEFAULT_CONFIG.infoScale);
     syncThemeSettingsUI();
     renderClockFacePicker();
     syncClockScaleSettingsUI();
+    syncWeatherScaleSettingsUI();
+    syncInfoScaleSettingsUI();
 
     $('setNightEnabled').checked = !!config.nightEnabled;
     $('setNightStart').value = config.nightStart || '23:00';
@@ -4426,6 +4501,44 @@
     }
   }
 
+  function syncWeatherScaleSettingsUI() {
+    const sc = normalizePanelScale(pendingWeatherScale, DEFAULT_CONFIG.weatherScale);
+    const pct = Math.round(sc * 100);
+    const slider = $('setWeatherScale');
+    const badge = $('weatherScaleBadge');
+    if (slider) {
+      slider.value = String(pct);
+      syncRangeFill(slider);
+    }
+    if (badge) badge.textContent = `${pct}%`;
+    const presets = $('weatherScalePresets');
+    if (presets && typeof presets.querySelectorAll === 'function') {
+      presets.querySelectorAll('[data-wscale]').forEach((btn) => {
+        const val = parseFloat(btn.dataset.wscale);
+        btn.classList.toggle('active', Math.abs(val - sc) < 0.01);
+      });
+    }
+  }
+
+  function syncInfoScaleSettingsUI() {
+    const sc = normalizePanelScale(pendingInfoScale, DEFAULT_CONFIG.infoScale);
+    const pct = Math.round(sc * 100);
+    const slider = $('setInfoScale');
+    const badge = $('infoScaleBadge');
+    if (slider) {
+      slider.value = String(pct);
+      syncRangeFill(slider);
+    }
+    if (badge) badge.textContent = `${pct}%`;
+    const presets = $('infoScalePresets');
+    if (presets && typeof presets.querySelectorAll === 'function') {
+      presets.querySelectorAll('[data-iscale]').forEach((btn) => {
+        const val = parseFloat(btn.dataset.iscale);
+        btn.classList.toggle('active', Math.abs(val - sc) < 0.01);
+      });
+    }
+  }
+
   function syncGlassIntensitySettingsUI() {
     const pct = normalizeGlassIntensity(pendingGlassIntensity);
     const slider = $('setGlassIntensity');
@@ -4478,9 +4591,11 @@
   function closeSettingsModal() {
     $('settingsModal').classList.add('hidden');
     if (document.body && document.body.classList) document.body.classList.remove('is-tuning-glass');
-    // 取消設定時還原實際已儲存的時鐘大小、外觀主題、純色省電、毛玻璃強度與背景圖片預覽
+    // 取消設定時還原實際已儲存的字體大小、外觀主題、純色省電、毛玻璃強度與背景圖片預覽
     applyClockScaleVar(config.clockScale);
     syncClockScaleButtons(config.clockScale);
+    applyWeatherScaleVar(config.weatherScale);
+    applyInfoScaleVar(config.infoScale);
     applyTheme(config.themeMode, true);
     applyGlassIntensity(config.glassIntensity);
     applyGlassBackground(config.glassBgPreset, config.glassBgCustomUrl);
@@ -4828,6 +4943,8 @@
     config.digitalFace = DIGITAL_FACES.some((f) => f.id === pendingDigitalFace) ? pendingDigitalFace : 'modern';
     config.analogFace = ANALOG_FACES.some((f) => f.id === pendingAnalogFace) ? pendingAnalogFace : 'classic';
     config.clockScale = normalizeClockScale(pendingClockScale);
+    config.weatherScale = normalizePanelScale(pendingWeatherScale, DEFAULT_CONFIG.weatherScale);
+    config.infoScale = normalizePanelScale(pendingInfoScale, DEFAULT_CONFIG.infoScale);
     const prevActiveCh = !state.customChannel ? config.ytChannels[state.currentChannelIdx] : null;
     config.ytChannels = (pendingChannels.length ? pendingChannels : structuredCloneSafe(DEFAULT_CHANNELS)).slice(0, MAX_YT_CHANNELS);
     if (prevActiveCh) {
@@ -4861,6 +4978,8 @@
     applyGlassIntensity(config.glassIntensity);
     applyGlassBackground(config.glassBgPreset, config.glassBgCustomUrl);
     applySurfaceMode(config.solidPowerSave);
+    applyWeatherScaleVar(config.weatherScale);
+    applyInfoScaleVar(config.infoScale);
     applyClockAppearance();
     fitClockCardHeight();
     renderChannelBar();
@@ -5585,6 +5704,10 @@
     if ($('btnClockLarger')) $('btnClockLarger').addEventListener('click', () => adjustClockScale(0.1));
     if ($('btnClockSmallerAnalog')) $('btnClockSmallerAnalog').addEventListener('click', () => adjustClockScale(-0.1));
     if ($('btnClockLargerAnalog')) $('btnClockLargerAnalog').addEventListener('click', () => adjustClockScale(0.1));
+    if ($('btnWeatherSmaller')) $('btnWeatherSmaller').addEventListener('click', () => adjustWeatherScale(-0.1));
+    if ($('btnWeatherLarger')) $('btnWeatherLarger').addEventListener('click', () => adjustWeatherScale(0.1));
+    if ($('btnInfoSmaller')) $('btnInfoSmaller').addEventListener('click', () => adjustInfoScale(-0.1));
+    if ($('btnInfoLarger')) $('btnInfoLarger').addEventListener('click', () => adjustInfoScale(0.1));
 
     // Settings theme mode & solid power-save live preview selector
     if ($('themeModeGroup')) {
@@ -5746,6 +5869,40 @@
         pendingClockScale = normalizeClockScale(parseFloat(btn.dataset.cscale));
         syncClockScaleSettingsUI();
         applyClockScaleVar(pendingClockScale);
+      });
+    }
+    if ($('setWeatherScale')) {
+      $('setWeatherScale').addEventListener('input', (e) => {
+        const pct = parseInt(e.target.value, 10);
+        pendingWeatherScale = normalizePanelScale((Number.isFinite(pct) ? pct : 115) / 100, DEFAULT_CONFIG.weatherScale);
+        syncWeatherScaleSettingsUI();
+        applyWeatherScaleVar(pendingWeatherScale);
+      });
+    }
+    if ($('weatherScalePresets')) {
+      $('weatherScalePresets').addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-wscale]');
+        if (!btn) return;
+        pendingWeatherScale = normalizePanelScale(parseFloat(btn.dataset.wscale), DEFAULT_CONFIG.weatherScale);
+        syncWeatherScaleSettingsUI();
+        applyWeatherScaleVar(pendingWeatherScale);
+      });
+    }
+    if ($('setInfoScale')) {
+      $('setInfoScale').addEventListener('input', (e) => {
+        const pct = parseInt(e.target.value, 10);
+        pendingInfoScale = normalizePanelScale((Number.isFinite(pct) ? pct : 115) / 100, DEFAULT_CONFIG.infoScale);
+        syncInfoScaleSettingsUI();
+        applyInfoScaleVar(pendingInfoScale);
+      });
+    }
+    if ($('infoScalePresets')) {
+      $('infoScalePresets').addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-iscale]');
+        if (!btn) return;
+        pendingInfoScale = normalizePanelScale(parseFloat(btn.dataset.iscale), DEFAULT_CONFIG.infoScale);
+        syncInfoScaleSettingsUI();
+        applyInfoScaleVar(pendingInfoScale);
       });
     }
 
@@ -5951,6 +6108,8 @@
     applyGlassIntensity(config.glassIntensity);
     applyGlassBackground(config.glassBgPreset, config.glassBgCustomUrl);
     applySurfaceMode(config.solidPowerSave);
+    applyWeatherScaleVar(config.weatherScale);
+    applyInfoScaleVar(config.infoScale);
     if (window.matchMedia) {
       try {
         systemThemeMq = window.matchMedia('(prefers-color-scheme: light)');

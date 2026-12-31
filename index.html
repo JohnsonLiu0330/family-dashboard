@@ -12,7 +12,7 @@
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/svg+xml" href="./icon.svg" />
   <link rel="apple-touch-icon" href="./icon.svg" />
-  <link rel="stylesheet" href="./styles.css?v=20261231a" />
+  <link rel="stylesheet" href="./styles.css?v=20270101a" />
 </head>
 <body>
   <div id="app" class="dashboard">
@@ -83,17 +83,23 @@
       <!-- DUAL-LOCATION 3-DAY WEATHER CARD -->
       <article id="weatherCard" class="card weather-card">
         <div class="weather-block">
-          <div class="loc-pills">
-            <button id="locPill0" class="loc-pill active" type="button">
-              <span class="loc-pin" aria-hidden="true"><svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-6-5.3-6-10a6 6 0 1 1 12 0c0 4.7-6 10-6 10z"/><circle cx="12" cy="11" r="2"/></svg></span>
-              <span id="locName0" class="loc-name">定位中…</span>
-              <span id="locTemp0" class="loc-temp">--°</span>
-            </button>
-            <button id="locPill1" class="loc-pill" type="button">
-              <span class="loc-pin" aria-hidden="true"><svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-6-5.3-6-10a6 6 0 1 1 12 0c0 4.7-6 10-6 10z"/><circle cx="12" cy="11" r="2"/></svg></span>
-              <span id="locName1" class="loc-name">桃園龜山</span>
-              <span id="locTemp1" class="loc-temp">--°</span>
-            </button>
+          <div class="weather-top-row">
+            <div class="loc-pills">
+              <button id="locPill0" class="loc-pill active" type="button">
+                <span class="loc-pin" aria-hidden="true"><svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-6-5.3-6-10a6 6 0 1 1 12 0c0 4.7-6 10-6 10z"/><circle cx="12" cy="11" r="2"/></svg></span>
+                <span id="locName0" class="loc-name">定位中…</span>
+                <span id="locTemp0" class="loc-temp">--°</span>
+              </button>
+              <button id="locPill1" class="loc-pill" type="button">
+                <span class="loc-pin" aria-hidden="true"><svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-6-5.3-6-10a6 6 0 1 1 12 0c0 4.7-6 10-6 10z"/><circle cx="12" cy="11" r="2"/></svg></span>
+                <span id="locName1" class="loc-name">桃園龜山</span>
+                <span id="locTemp1" class="loc-temp">--°</span>
+              </button>
+            </div>
+            <div class="card-scale-quick" aria-label="調整天氣字體大小">
+              <button id="btnWeatherSmaller" class="clock-size-btn" type="button" title="縮小天氣字體" aria-label="縮小天氣字體">A−</button>
+              <button id="btnWeatherLarger" class="clock-size-btn" type="button" title="放大天氣字體" aria-label="放大天氣字體">A+</button>
+            </div>
           </div>
 
           <div class="weather-current-row">
@@ -289,10 +295,16 @@
               <button id="newsTabBus" class="news-tab bus-tab" role="tab" aria-selected="false" type="button">公車</button>
             </div>
           </div>
-          <div class="news-status-group">
-            <button id="btnNewsPause" class="mini-pill" type="button" title="暫停或恢復 15 秒自動輪播">輪播中</button>
-            <div class="rotate-track" title="自動切換分類倒數">
-              <div id="newsRotateBar" class="rotate-fill"></div>
+          <div class="news-right-controls">
+            <div class="card-scale-quick" aria-label="調整即時資訊字體大小">
+              <button id="btnInfoSmaller" class="clock-size-btn" type="button" title="縮小即時資訊字體" aria-label="縮小即時資訊字體">A−</button>
+              <button id="btnInfoLarger" class="clock-size-btn" type="button" title="放大即時資訊字體" aria-label="放大即時資訊字體">A+</button>
+            </div>
+            <div class="news-status-group">
+              <button id="btnNewsPause" class="mini-pill" type="button" title="暫停或恢復 15 秒自動輪播">輪播中</button>
+              <div class="rotate-track" title="自動切換分類倒數">
+                <div id="newsRotateBar" class="rotate-fill"></div>
+              </div>
             </div>
           </div>
         </header>
@@ -631,7 +643,7 @@
   <div id="settingsModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
     <div class="modal-box settings-modal-box">
       <header class="modal-header">
-        <h3>看板設定 <span class="version-badge">v2.19</span></h3>
+        <h3>看板設定 <span class="version-badge">v2.20</span></h3>
         <button id="btnCloseSettings" class="modal-close" type="button">✕</button>
       </header>
 
@@ -787,6 +799,10 @@
               <button class="mini-pill active" type="button" data-bg-preset="coast">霧藍山海</button>
               <button class="mini-pill" type="button" data-bg-preset="dawn">暖光晨曦</button>
               <button class="mini-pill" type="button" data-bg-preset="forest">森霧松青</button>
+              <button class="mini-pill" type="button" data-bg-preset="cloud">晴空雲海</button>
+              <button class="mini-pill" type="button" data-bg-preset="linen">暖白晨霧</button>
+              <button class="mini-pill" type="button" data-bg-preset="sakura">淡粉朝霞</button>
+              <button class="mini-pill" type="button" data-bg-preset="glacier">冰川青嵐</button>
               <button class="mini-pill" type="button" data-bg-preset="none">極簡無圖</button>
             </div>
             <div class="search-row" style="margin-top: 2px;">
@@ -824,6 +840,34 @@
             </div>
           </div>
 
+          <div class="clock-scale-box">
+            <div class="clock-scale-head">
+              <label class="field-label" for="setWeatherScale" style="margin: 0;">天氣字體大小</label>
+              <strong id="weatherScaleBadge" class="clock-scale-badge">115%</strong>
+            </div>
+            <input id="setWeatherScale" class="clock-scale-slider" type="range" min="85" max="145" step="5" value="115" aria-label="天氣字體大小百分比" />
+            <div id="weatherScalePresets" class="clock-scale-presets">
+              <button class="mini-pill" type="button" data-wscale="0.9">小 90%</button>
+              <button class="mini-pill active" type="button" data-wscale="1.15">標準 115%</button>
+              <button class="mini-pill" type="button" data-wscale="1.3">大 130%</button>
+              <button class="mini-pill" type="button" data-wscale="1.45">特大 145%</button>
+            </div>
+          </div>
+
+          <div class="clock-scale-box">
+            <div class="clock-scale-head">
+              <label class="field-label" for="setInfoScale" style="margin: 0;">右下即時資訊字體大小</label>
+              <strong id="infoScaleBadge" class="clock-scale-badge">115%</strong>
+            </div>
+            <input id="setInfoScale" class="clock-scale-slider" type="range" min="85" max="145" step="5" value="115" aria-label="即時資訊字體大小百分比" />
+            <div id="infoScalePresets" class="clock-scale-presets">
+              <button class="mini-pill" type="button" data-iscale="0.9">小 90%</button>
+              <button class="mini-pill active" type="button" data-iscale="1.15">標準 115%</button>
+              <button class="mini-pill" type="button" data-iscale="1.3">大 130%</button>
+              <button class="mini-pill" type="button" data-iscale="1.45">特大 145%</button>
+            </div>
+          </div>
+
           <div class="divider" style="margin: 12px 0;"></div>
 
           <div class="s-section-title">夜間微光待機（同步顯示秒數、天氣與日曆）</div>
@@ -853,7 +897,7 @@
     </div>
   </div>
 
-  <script src="./holidays-tw.js?v=20261231a"></script>
-  <script src="./app.js?v=20261231a"></script>
+  <script src="./holidays-tw.js?v=20270101a"></script>
+  <script src="./app.js?v=20270101a"></script>
 </body>
 </html>

@@ -5574,6 +5574,137 @@ body.is-resizing-h {
   font-weight: 600;
 }
 
+/* ==================== v2.20: ADJUSTABLE WEATHER & LIVE INFO FONT SCALES ==================== */
+:root {
+  --weather-scale: 1.15;
+  --info-scale: 1.15;
+}
+
+.weather-top-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px;
+}
+
+.card-scale-quick {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex-shrink: 0;
+}
+
+.news-right-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  flex-shrink: 0;
+}
+
+/* Weather scalable typography */
+.weather-card .loc-pill {
+  height: clamp(25px, calc(26px * var(--weather-scale, 1.15)), 38px);
+  font-size: clamp(11px, calc(11.5px * var(--weather-scale, 1.15)), 16px);
+}
+
+.weather-card .w-icon {
+  font-size: clamp(22px, calc(25px * var(--weather-scale, 1.15)), 40px);
+}
+
+.weather-card .w-temp {
+  font-size: clamp(26px, calc(31px * var(--weather-scale, 1.15)), 48px);
+}
+
+.weather-card .w-cond {
+  font-size: clamp(12px, calc(13px * var(--weather-scale, 1.15)), 20px);
+}
+
+.weather-card .w-feels {
+  font-size: clamp(10.5px, calc(11.5px * var(--weather-scale, 1.15)), 16.5px);
+}
+
+.weather-card .w-metric-label {
+  font-size: clamp(10px, calc(10.5px * var(--weather-scale, 1.15)), 15px);
+}
+
+.weather-card .w-metric-val {
+  font-size: clamp(12px, calc(13.5px * var(--weather-scale, 1.15)), 20px);
+}
+
+.weather-card .aqi-badge {
+  font-size: clamp(11px, calc(11.5px * var(--weather-scale, 1.15)), 17px);
+}
+
+.weather-card .fc-day {
+  font-size: clamp(11px, calc(12px * var(--weather-scale, 1.15)), 17px);
+}
+
+.weather-card .fc-icon {
+  font-size: clamp(16px, calc(19px * var(--weather-scale, 1.15)), 28px);
+}
+
+.weather-card .fc-rain {
+  font-size: clamp(10.5px, calc(11.5px * var(--weather-scale, 1.15)), 16px);
+}
+
+.weather-card .fc-temps {
+  font-size: clamp(11.5px, calc(12.5px * var(--weather-scale, 1.15)), 18.5px);
+}
+
+/* Bottom-right Live Info scalable typography (Schedule / Taiwan / Intl / Bus) */
+.news-card .news-tab {
+  font-size: clamp(11px, calc(11.8px * var(--info-scale, 1.15)), 16px);
+  height: clamp(25px, calc(26px * var(--info-scale, 1.15)), 34px);
+}
+
+.news-card .events-heading {
+  font-size: clamp(12px, calc(13px * var(--info-scale, 1.15)), 19px);
+}
+
+.news-card .event-item {
+  font-size: clamp(12.5px, calc(13.5px * var(--info-scale, 1.15)), 20px);
+}
+
+.news-card .event-when {
+  font-size: clamp(11px, calc(12px * var(--info-scale, 1.15)), 17.5px);
+}
+
+.news-card .event-title {
+  font-size: clamp(12.5px, calc(13.5px * var(--info-scale, 1.15)), 20px);
+}
+
+.news-card .event-rem-badge {
+  font-size: clamp(10px, calc(10.5px * var(--info-scale, 1.15)), 14.5px);
+}
+
+.news-card .news-src-badge {
+  font-size: clamp(10.5px, calc(11px * var(--info-scale, 1.15)), 15.5px);
+}
+
+.news-card .news-headline {
+  font-size: clamp(12.5px, calc(13.5px * var(--info-scale, 1.15)), 20px);
+}
+
+.news-card .news-time {
+  font-size: clamp(10.5px, calc(11.5px * var(--info-scale, 1.15)), 16px);
+}
+
+.news-card .bus-route-badge {
+  font-size: clamp(11.5px, calc(12.5px * var(--info-scale, 1.15)), 18px);
+}
+
+.news-card .bus-dest {
+  font-size: clamp(11.5px, calc(12.5px * var(--info-scale, 1.15)), 18px);
+}
+
+.news-card .bus-stop-sub {
+  font-size: clamp(10px, calc(10.5px * var(--info-scale, 1.15)), 15px);
+}
+
+.news-card .bus-eta {
+  font-size: clamp(11px, calc(12px * var(--info-scale, 1.15)), 17.5px);
+}
+
 /* ==================== v2.16: GLASS INTENSITY PREVIEW, SOLID POWER-SAVE & NIGHT OVERRIDES ==================== */
 body.is-tuning-glass #settingsModal {
   background: rgba(4, 7, 11, 0.18);
