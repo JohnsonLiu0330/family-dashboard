@@ -868,3 +868,372 @@ body::before {
   -webkit-backdrop-filter: none !important;
   backdrop-filter: none !important;
 }
+
+/* ==================== v2.24: 全站跟隨時鐘背景毛玻璃 + 微動畫 + 高對比設定視窗 + 夜間大字 ==================== */
+/* 1. 全站背景跟隨時鐘橫幅圖，柔和霧化折射至每張毛玻璃卡片 */
+body::before {
+  position: fixed !important;
+  inset: -24px !important;
+  opacity: 1 !important;
+  background-image:
+    linear-gradient(180deg, rgba(242, 244, 247, 0.56) 0%, rgba(235, 240, 245, 0.68) 100%),
+    var(--hy-banner-img) !important;
+  background-size: cover, cover !important;
+  background-position: center, center !important;
+  background-repeat: no-repeat, no-repeat !important;
+  filter: blur(26px) saturate(1.18);
+  -webkit-filter: blur(26px) saturate(1.18);
+  transform: scale(1.06);
+}
+
+:root[data-theme="dark"] body::before {
+  background-image:
+    linear-gradient(180deg, rgba(14, 18, 25, 0.66) 0%, rgba(11, 15, 21, 0.78) 100%),
+    var(--hy-banner-img) !important;
+}
+
+/* 2. 時鐘橫幅獨立背景圖層＋輕量 GPU 微動畫（緩慢呼吸推移） */
+@keyframes hyBannerDrift {
+  0% {
+    transform: scale(1.04) translate3d(-1.2%, -0.6%, 0);
+  }
+  100% {
+    transform: scale(1.10) translate3d(1.2%, 0.6%, 0);
+  }
+}
+
+.dashboard.hiyori-mode #clockCard {
+  background-image: none !important;
+}
+
+.dashboard.hiyori-mode #clockCard .hy-banner-bg {
+  position: absolute;
+  inset: -4%;
+  z-index: 0;
+  pointer-events: none;
+  background-image: var(--hy-banner-img);
+  background-size: cover;
+  background-position: center 52%;
+  background-repeat: no-repeat;
+  animation: hyBannerDrift 28s ease-in-out infinite alternate;
+  will-change: transform;
+}
+
+.dashboard.hiyori-mode #clockCard::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background: linear-gradient(90deg, rgba(246, 243, 237, 0.86) 0%, rgba(246, 243, 237, 0.48) 38%, rgba(246, 243, 237, 0.04) 70%);
+}
+
+:root[data-theme="dark"] .dashboard.hiyori-mode #clockCard::after,
+.dashboard.hiyori-mode #clockCard.is-night-banner::after {
+  background: linear-gradient(90deg, rgba(16, 22, 33, 0.84) 0%, rgba(16, 22, 33, 0.42) 44%, rgba(16, 22, 33, 0.04) 76%);
+}
+
+.dashboard.hiyori-mode #clockCard .clock-top-bar,
+.dashboard.hiyori-mode #clockCard .clock-block {
+  position: relative;
+  z-index: 2;
+}
+
+/* 卡片毛玻璃透明度連動強度滑桿 */
+.dashboard.hiyori-mode .card:not(#clockCard) {
+  background: linear-gradient(180deg, rgba(255, 255, 255, calc(var(--glass-card-light-top-a, 0.62) + 0.14)) 0%, rgba(247, 249, 252, calc(var(--glass-card-light-bot-a, 0.56) + 0.12)) 100%) !important;
+  -webkit-backdrop-filter: blur(var(--glass-blur, 20px)) saturate(var(--glass-sat, 145%)) !important;
+  backdrop-filter: blur(var(--glass-blur, 20px)) saturate(var(--glass-sat, 145%)) !important;
+}
+
+:root[data-theme="dark"] .dashboard.hiyori-mode .card:not(#clockCard) {
+  background: linear-gradient(180deg, rgba(22, 28, 37, calc(var(--glass-card-top-a, 0.58) + 0.18)) 0%, rgba(16, 21, 29, calc(var(--glass-card-bot-a, 0.54) + 0.18)) 100%) !important;
+}
+
+:root[data-surface="solid"] .dashboard.hiyori-mode #clockCard .hy-banner-bg,
+:root[data-night="1"] .dashboard.hiyori-mode #clockCard .hy-banner-bg {
+  animation: none !important;
+}
+
+:root[data-night="1"] .dashboard.hiyori-mode #clockCard .hy-banner-bg,
+:root[data-night="1"] .dashboard.hiyori-mode #clockCard::after,
+:root[data-night="1"] body::before {
+  display: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dashboard.hiyori-mode #clockCard .hy-banner-bg {
+    animation: none !important;
+  }
+}
+
+/* 3. 設定與所有彈窗：高對比、清晰排版（修正淺色模式變黑問題） */
+:root[data-theme="light"] .modal-backdrop {
+  background: rgba(15, 23, 42, 0.34) !important;
+}
+
+:root[data-theme="light"] .modal-box {
+  background: rgba(249, 250, 252, 0.96) !important;
+  -webkit-backdrop-filter: blur(22px) saturate(140%) !important;
+  backdrop-filter: blur(22px) saturate(140%) !important;
+  border: 1px solid rgba(30, 41, 59, 0.14) !important;
+  color: #1c2430 !important;
+  box-shadow: 0 20px 52px rgba(15, 23, 42, 0.22) !important;
+}
+
+:root[data-theme="light"] .modal-header,
+:root[data-theme="light"] .modal-footer {
+  border-color: rgba(30, 41, 59, 0.10) !important;
+}
+
+:root[data-theme="light"] .modal-header h3,
+:root[data-theme="light"] .s-section-title,
+:root[data-theme="light"] .check-row,
+:root[data-theme="light"] .nm-title {
+  color: #18212e !important;
+}
+
+:root[data-theme="light"] .s-section-title {
+  color: #9a5806 !important;
+}
+
+:root[data-theme="light"] .s-hint,
+:root[data-theme="light"] .field-label,
+:root[data-theme="light"] .nm-summary,
+:root[data-theme="light"] .yt-login-steps {
+  color: #475569 !important;
+}
+
+:root[data-theme="light"] .text-input,
+:root[data-theme="light"] .textarea-input,
+:root[data-theme="light"] .bus-watch-filter {
+  background: #ffffff !important;
+  color: #18212e !important;
+  border: 1px solid rgba(30, 41, 59, 0.20) !important;
+}
+
+:root[data-theme="light"] .text-input::placeholder,
+:root[data-theme="light"] .textarea-input::placeholder {
+  color: #94a3b8 !important;
+}
+
+:root[data-theme="light"] .s-tab {
+  color: #475569 !important;
+}
+
+:root[data-theme="light"] .s-tab.active {
+  background: rgba(180, 83, 9, 0.12) !important;
+  border-color: rgba(180, 83, 9, 0.36) !important;
+  color: #92400e !important;
+}
+
+:root[data-theme="light"] .modal-box .chip-btn,
+:root[data-theme="light"] .modal-box .mini-pill,
+:root[data-theme="light"] .modal-box .modal-close {
+  background: #edf1f6 !important;
+  border-color: rgba(30, 41, 59, 0.14) !important;
+  color: #1e293b !important;
+}
+
+:root[data-theme="light"] .modal-box .chip-btn.accent,
+:root[data-theme="light"] .modal-box .chip-btn.active,
+:root[data-theme="light"] .modal-box .mini-pill.active {
+  background: #22354a !important;
+  border-color: #22354a !important;
+  color: #ffffff !important;
+}
+
+:root[data-theme="light"] .modal-box .clock-scale-box,
+:root[data-theme="light"] .modal-box .yt-setting-row,
+:root[data-theme="light"] .modal-box .yt-editor-box,
+:root[data-theme="light"] .modal-box .bus-watch-row,
+:root[data-theme="light"] .modal-box .bus-pick-row,
+:root[data-theme="light"] .modal-box .fav-row,
+:root[data-theme="light"] .modal-box .clock-face-card,
+:root[data-theme="light"] .modal-box .current-loc2-box {
+  background: #f1f4f8 !important;
+  border-color: rgba(30, 41, 59, 0.10) !important;
+  color: #1e293b !important;
+}
+
+:root[data-theme="light"] .modal-box .version-badge,
+:root[data-theme="light"] .modal-box .s-hint code {
+  background: rgba(30, 41, 59, 0.08) !important;
+  color: #334155 !important;
+}
+
+:root[data-theme="light"] .modal-box .check-row input[type="checkbox"] {
+  background: #e2e8f0 !important;
+  border-color: rgba(51, 65, 85, 0.45) !important;
+}
+
+:root[data-theme="light"] .modal-box .check-row input[type="checkbox"]:checked {
+  background: #22354a !important;
+  border-color: #22354a !important;
+}
+
+:root[data-theme="light"] .modal-box .check-row input[type="checkbox"]:checked::after {
+  background: #ffffff !important;
+}
+
+:root[data-theme="light"] .modal-box .clock-scale-slider {
+  background: linear-gradient(
+    90deg,
+    #22354a 0%,
+    #22354a var(--range-pct, 50%),
+    rgba(30, 41, 59, 0.16) var(--range-pct, 50%),
+    rgba(30, 41, 59, 0.16) 100%
+  ) !important;
+}
+
+:root[data-theme="dark"] .modal-box {
+  background: rgba(24, 30, 39, 0.96) !important;
+  color: #f1f5f9 !important;
+  border-color: rgba(255, 255, 255, 0.16) !important;
+}
+
+:root[data-theme="dark"] .modal-box .text-input,
+:root[data-theme="dark"] .modal-box .textarea-input {
+  background: rgba(12, 16, 22, 0.72) !important;
+  color: #f1f5f9 !important;
+  border-color: rgba(255, 255, 255, 0.20) !important;
+}
+
+/* 4. 夜間模式：加大天氣、日曆與行程字體（維持純黑零模糊） */
+.night-stage {
+  width: min(1020px, 94vw) !important;
+  gap: 22px !important;
+}
+
+.night-info-grid {
+  grid-template-columns: 1fr 1.42fr !important;
+  gap: 18px !important;
+}
+
+.night-panel {
+  padding: 18px 20px !important;
+  gap: 12px !important;
+}
+
+.night-panel-title {
+  font-size: 16px !important;
+  color: rgba(226, 232, 240, 0.74) !important;
+}
+
+.night-loc2-pill {
+  font-size: 13.5px !important;
+  color: rgba(203, 213, 225, 0.62) !important;
+}
+
+.nw-icon,
+.nw-temp {
+  font-size: 48px !important;
+}
+
+.nw-temp {
+  color: rgba(241, 245, 249, 0.76) !important;
+}
+
+.nw-cond {
+  font-size: 17px !important;
+  color: rgba(226, 232, 240, 0.70) !important;
+}
+
+.nw-feels {
+  font-size: 14px !important;
+  color: rgba(186, 200, 218, 0.54) !important;
+}
+
+.nw-metric-label {
+  font-size: 12.5px !important;
+  color: rgba(186, 200, 218, 0.48) !important;
+}
+
+.nw-metric-val {
+  font-size: 16px !important;
+  color: rgba(147, 197, 253, 0.72) !important;
+}
+
+.night-fc-day {
+  font-size: 13.5px !important;
+  color: rgba(203, 213, 225, 0.62) !important;
+}
+
+.night-fc-icon {
+  font-size: 26px !important;
+}
+
+.night-fc-rain {
+  font-size: 13px !important;
+  color: rgba(125, 211, 252, 0.58) !important;
+}
+
+.night-fc-temps {
+  font-size: 14.5px !important;
+  color: rgba(226, 232, 240, 0.66) !important;
+}
+
+.night-cal-body {
+  grid-template-columns: 274px 1fr !important;
+  gap: 16px !important;
+}
+
+.night-cal-weekdays {
+  font-size: 12.5px !important;
+  color: rgba(186, 200, 218, 0.52) !important;
+}
+
+.night-cal-cell {
+  height: 32px !important;
+  font-size: 14px !important;
+  color: rgba(226, 232, 240, 0.62) !important;
+}
+
+.night-events-head {
+  font-size: 14.5px !important;
+  color: rgba(203, 213, 225, 0.66) !important;
+}
+
+.night-event-item {
+  grid-template-columns: 8px 80px 1fr !important;
+  font-size: 14.5px !important;
+  padding: 7px 10px !important;
+}
+
+.night-event-when {
+  font-size: 13px !important;
+  color: rgba(186, 200, 218, 0.58) !important;
+}
+
+.night-event-title {
+  color: rgba(241, 245, 249, 0.72) !important;
+}
+
+.night-event-empty {
+  font-size: 14px !important;
+  color: rgba(186, 200, 218, 0.48) !important;
+}
+
+.hy-week-day.other-month {
+  opacity: 0.36;
+}
+
+.hy-week-day.other-month .hy-wd-num {
+  font-weight: 500;
+}
+
+/* 5. 讓 #calendarCard 內的 #scheduleBlock 永遠可見且可順暢捲動 */
+.dashboard.hiyori-mode #calendarCard .schedule-block {
+  display: flex !important;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.dashboard.hiyori-mode #calendarCard .events-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+

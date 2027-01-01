@@ -68,7 +68,7 @@
     themeMode: 'system',        // 'system' | 'dark' | 'light'
     solidPowerSave: false,      // true = 純色省電（關閉微光暈與毛玻璃模糊）
     glassIntensity: 75,         // 0–100（毛玻璃強度，step 5）
-    glassBgPreset: 'coast',     // 'coast' | 'dawn' | 'forest' | 'none' | 'custom'
+    glassBgPreset: 'weather',   // 'weather' | 'washitsu' | 'city' | 'landscape' | 'impression' | 'coast' | ... | 'custom'
     glassBgCustomUrl: '',       // 自訂圖片 HTTPS URL 或壓縮後的 data URL
     clockMode: 'digital',       // 'digital' | 'analog'
     clockScale: 1.15,           // 0.80 - 1.50
@@ -217,6 +217,8 @@
 
   function normalizeGlassBgPreset(val) {
     if (
+      val === 'weather' || val === 'washitsu' || val === 'city' ||
+      val === 'landscape' || val === 'impression' ||
       val === 'coast' || val === 'dawn' || val === 'forest' ||
       val === 'cloud' || val === 'linen' || val === 'sakura' || val === 'glacier' ||
       val === 'none' || val === 'custom'
@@ -267,6 +269,11 @@
   }
 
   const GLASS_BG_PRESETS = {
+    weather: { label: '自動天氣山水', bg: null },
+    washitsu: { label: '日式居家風', img: './assets/weather/washitsu.jpg' },
+    city: { label: '城市風', img: './assets/weather/city.jpg' },
+    landscape: { label: '風景畫', img: './assets/weather/landscape.jpg' },
+    impression: { label: '經典畫作', img: './assets/weather/impression.jpg' },
     coast: {
       label: '霧藍山海',
       bg: () => buildLandscapeSvgDataUri('#354c66', '#56728c', '#c7b8a8', '#415770', '#314459', '#223142', '#344c63', '#1a2533', '#f2d2a9')
@@ -529,21 +536,13 @@
     const root = document.documentElement;
     if (!root) return p;
     const useCustom = p === 'custom' && !!safeUrl;
-    const finalPreset = useCustom ? 'custom' : (p === 'custom' ? 'coast' : p);
+    const finalPreset = useCustom ? 'custom' : (p === 'custom' ? 'weather' : p);
     if (root.dataset) {
       root.dataset.bgPreset = finalPreset;
     } else if (typeof root.setAttribute === 'function') {
       root.setAttribute('data-bg-preset', finalPreset);
     }
-    if (root.style && typeof root.style.setProperty === 'function') {
-      if (useCustom) {
-        const escaped = safeUrl.replace(/"/g, '%22');
-        root.style.setProperty('--glass-bg-image', `url("${escaped}")`);
-      } else {
-        const def = GLASS_BG_PRESETS[finalPreset] || GLASS_BG_PRESETS.coast;
-        root.style.setProperty('--glass-bg-image', def.bg());
-      }
-    }
+    syncClockWeatherBanner(finalPreset, safeUrl);
     return finalPreset;
   }
 
@@ -1536,29 +1535,47 @@
     $('btnTheaterUnmute').classList.toggle('hidden', !show || !state.theaterMode);
   }
 
-  // ==================== HIYORI: WEATHER-MATCHED HERO BANNER ====================
-  function syncClockWeatherBanner() {
+  // ==================== HIYORI: WEATHER-MATCHED / STYLE HERO BANNER ====================
+  function syncClockWeatherBanner(overridePreset, overrideCustomUrl) {
     const card = $('clockCard');
     const root = document.documentElement;
     if (!card || !root || !root.style) return;
+    const preset = normalizeGlassBgPreset(overridePreset !== undefined ? overridePreset : config.glassBgPreset);
+    const customUrl = sanitizeBgUrl(overrideCustomUrl !== undefined ? overrideCustomUrl : config.glassBgCustomUrl);
     const hr = new Date().getHours();
-    const isNight = !isLightThemeActive() || hr >= 19 || hr < 6;
-    const w0 = state.weatherData[state.activeLocIdx] || state.weatherData[0];
-    const code = w0 && w0.weatherCode != null ? Number(w0.weatherCode) : 2;
+    const isDarkTheme = !isLightThemeActive();
+    const isNightWeather = isDarkTheme || hr >= 19 || hr < 6;
 
-    let img = './assets/weather/cloudy.jpg';
-    if (isNight) {
-      img = './assets/weather/night.jpg';
-    } else if (code >= 51) {
-      img = './assets/weather/rainy.jpg';
-    } else if (code <= 1) {
-      img = './assets/weather/sunny.jpg';
+    let cssBgValue = 'url("./assets/weather/cloudy.jpg")';
+    let useDarkBannerText = isNightWeather;
+
+    if (preset === 'custom' && customUrl) {
+      const escaped = customUrl.replace(/"/g, '%22');
+      cssBgValue = `url("${escaped}")`;
+      useDarkBannerText = isDarkTheme;
+    } else if (preset !== 'weather' && GLASS_BG_PRESETS[preset]) {
+      const def = GLASS_BG_PRESETS[preset];
+      cssBgValue = def.img ? `url("${def.img}")` : def.bg();
+      useDarkBannerText = isDarkTheme && preset === 'none';
     } else {
-      img = './assets/weather/cloudy.jpg';
+      const w0 = state.weatherData[state.activeLocIdx] || state.weatherData[0];
+      const code = w0 && w0.weatherCode != null ? Number(w0.weatherCode) : 2;
+      let img = './assets/weather/cloudy.jpg';
+      if (isNightWeather) {
+        img = './assets/weather/night.jpg';
+      } else if (code >= 51) {
+        img = './assets/weather/rainy.jpg';
+      } else if (code <= 1) {
+        img = './assets/weather/sunny.jpg';
+      }
+      cssBgValue = `url("${img}")`;
+      useDarkBannerText = isNightWeather;
     }
-    card.classList.toggle('is-night-banner', isNight);
+
+    card.classList.toggle('is-night-banner', useDarkBannerText);
     if (typeof root.style.setProperty === 'function') {
-      root.style.setProperty('--hy-banner-img', `url("${img}")`);
+      root.style.setProperty('--hy-banner-img', cssBgValue);
+      root.style.setProperty('--glass-bg-image', cssBgValue);
     }
   }
 
@@ -1683,7 +1700,27 @@
     if (!strip) return;
     const now = new Date();
     const todayKey = toDateKey(now);
-    const startOfWeek = new Date(now.getFullYear(), now.getMonth(), now.getDate() - now.getDay());
+    const viewY = state.calViewYear;
+    const viewM = state.calViewMonth;
+
+    // 週曆跟著目前切換的月份移動：
+    // 1) 若已選取日期落在該月份，顯示該日期所在週
+    // 2) 若今天落在該月份，顯示今天所在週
+    // 3) 否則顯示該月份第 1 週
+    let anchor = new Date(viewY, viewM, 1);
+    if (state.selectedDateKey) {
+      const sp = state.selectedDateKey.split('-');
+      const sy = parseInt(sp[0], 10);
+      const sm = parseInt(sp[1], 10) - 1;
+      const sd = parseInt(sp[2], 10);
+      if (sy === viewY && sm === viewM && !isNaN(sd)) {
+        anchor = new Date(sy, sm, sd);
+      }
+    } else if (now.getFullYear() === viewY && now.getMonth() === viewM) {
+      anchor = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    }
+
+    const startOfWeek = new Date(anchor.getFullYear(), anchor.getMonth(), anchor.getDate() - anchor.getDay());
     const familyDays = new Set();
     for (const ev of state.familyEvents) {
       if (ev.dateKey) familyDays.add(ev.dateKey);
@@ -1692,8 +1729,10 @@
     for (let i = 0; i < 7; i++) {
       const d = new Date(startOfWeek.getFullYear(), startOfWeek.getMonth(), startOfWeek.getDate() + i);
       const key = toDateKey(d);
+      const isOtherMonth = d.getMonth() !== viewM;
       const hol = window.TW_HOLIDAYS && window.TW_HOLIDAYS[key];
       const classes = ['hy-week-day'];
+      if (isOtherMonth) classes.push('other-month');
       if (i === 0) classes.push('sunday');
       if (hol) classes.push('is-holiday');
       if (key === todayKey) classes.push('today');
@@ -3136,7 +3175,9 @@
     $('newsTabBus').setAttribute('aria-selected', String(isBus));
     $('newsCard').classList.toggle('schedule-active', isSchedule);
     $('newsCard').classList.toggle('bus-active', isBus);
-    if ($('scheduleBlock')) $('scheduleBlock').classList.toggle('hidden', !isSchedule);
+    // 在日和版型中 #scheduleBlock 位於右側日曆卡內，永遠保持顯示
+    const isHiyori = $('app') && $('app').classList && $('app').classList.contains('hiyori-mode');
+    if ($('scheduleBlock') && !isHiyori) $('scheduleBlock').classList.toggle('hidden', !isSchedule);
     list.classList.toggle('hidden', isBus || isSchedule);
     $('busBlock').classList.toggle('hidden', !isBus);
     if (isBus || isSchedule) return;
@@ -4802,8 +4843,8 @@
           ? '目前使用：本機上傳圖片（已壓縮儲存於本機）。'
           : '目前使用：自訂圖片網址。';
       } else {
-        const def = GLASS_BG_PRESETS[pendingGlassBgPreset] || GLASS_BG_PRESETS.coast;
-        statusEl.textContent = `目前使用：內建「${def.label}」（白天／方案 C 模式顯示；點下方可改自訂圖片）。`;
+        const def = GLASS_BG_PRESETS[pendingGlassBgPreset] || GLASS_BG_PRESETS.weather;
+        statusEl.textContent = `目前使用：「${def.label}」（同步延伸為全站毛玻璃背景）。`;
       }
     }
   }
@@ -6148,10 +6189,10 @@
     if ($('btnClearGlassBg')) {
       $('btnClearGlassBg').addEventListener('click', () => {
         pendingGlassBgCustomUrl = '';
-        pendingGlassBgPreset = 'coast';
+        pendingGlassBgPreset = 'weather';
         if ($('inputGlassBgUrl')) $('inputGlassBgUrl').value = '';
         applyGlassBackground(pendingGlassBgPreset, '');
-        syncGlassBgSettingsUI('已恢復預設「霧藍山海」背景，按右下角「儲存設定並更新」即保存。');
+        syncGlassBgSettingsUI('已恢復「自動天氣山水」背景，按右下角「儲存設定並更新」即保存。');
       });
     }
 

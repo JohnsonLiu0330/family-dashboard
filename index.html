@@ -12,8 +12,8 @@
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/svg+xml" href="./icon.svg" />
   <link rel="apple-touch-icon" href="./icon.svg" />
-  <link rel="stylesheet" href="./styles.css?v=20270101d" />
-  <link rel="stylesheet" href="./hiyori.css?v=20270101d" />
+  <link rel="stylesheet" href="./styles.css?v=20270101e" />
+  <link rel="stylesheet" href="./hiyori.css?v=20270101e" />
 </head>
 <body>
   <div id="app" class="dashboard hiyori-mode">
@@ -21,6 +21,7 @@
     <section id="colInfo" class="col-pane col-info">
       <!-- INDEPENDENT RESIZABLE CLOCK CARD -->
       <article id="clockCard" class="card clock-card">
+        <div id="hyBannerBg" class="hy-banner-bg" aria-hidden="true"></div>
         <div class="clock-top-bar">
           <div class="hy-brand-chip">
             <span>日和</span>
@@ -686,7 +687,7 @@
   <div id="settingsModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
     <div class="modal-box settings-modal-box">
       <header class="modal-header">
-        <h3>看板設定 <span class="version-badge">v2.23</span></h3>
+        <h3>看板設定 <span class="version-badge">v2.24</span></h3>
         <button id="btnCloseSettings" class="modal-close" type="button">✕</button>
       </header>
 
@@ -848,17 +849,19 @@
 
           <div class="clock-scale-box glass-bg-box">
             <div class="clock-scale-head">
-              <span class="field-label" style="margin: 0;">白天模式背景圖片（方案 C 煙燻玻璃）</span>
+              <span class="field-label" style="margin: 0;">時鐘與全站毛玻璃背景風格（含微動畫）</span>
             </div>
             <div id="glassBgPresets" class="glass-bg-presets">
-              <button class="mini-pill active" type="button" data-bg-preset="coast">霧藍山海</button>
-              <button class="mini-pill" type="button" data-bg-preset="dawn">暖光晨曦</button>
-              <button class="mini-pill" type="button" data-bg-preset="forest">森霧松青</button>
+              <button class="mini-pill active" type="button" data-bg-preset="weather">自動天氣山水</button>
+              <button class="mini-pill" type="button" data-bg-preset="washitsu">日式居家風</button>
+              <button class="mini-pill" type="button" data-bg-preset="city">城市風</button>
+              <button class="mini-pill" type="button" data-bg-preset="landscape">風景畫</button>
+              <button class="mini-pill" type="button" data-bg-preset="impression">經典畫作</button>
+              <button class="mini-pill" type="button" data-bg-preset="coast">霧藍山海</button>
               <button class="mini-pill" type="button" data-bg-preset="cloud">晴空雲海</button>
               <button class="mini-pill" type="button" data-bg-preset="linen">暖白晨霧</button>
               <button class="mini-pill" type="button" data-bg-preset="sakura">淡粉朝霞</button>
               <button class="mini-pill" type="button" data-bg-preset="glacier">冰川青嵐</button>
-              <button class="mini-pill" type="button" data-bg-preset="none">極簡無圖</button>
             </div>
             <div class="search-row" style="margin-top: 2px;">
               <input id="inputGlassBgUrl" class="text-input" type="url" placeholder="貼上自訂圖片網址（https://...）" />
@@ -867,9 +870,9 @@
             <div class="inline-actions" style="flex-wrap: wrap;">
               <label class="chip-btn" for="inputGlassBgFile" style="cursor: pointer;">上傳本機圖片</label>
               <input id="inputGlassBgFile" type="file" accept="image/*" class="hidden" />
-              <button id="btnClearGlassBg" class="chip-btn" type="button">恢復預設背景</button>
+              <button id="btnClearGlassBg" class="chip-btn" type="button">恢復自動天氣</button>
             </div>
-            <span id="glassBgStatus" class="s-hint">內建高質感霧藍山海風景（零外部依賴）；自訂上傳圖片會自動壓縮儲存於本機。</span>
+            <span id="glassBgStatus" class="s-hint">目前使用「自動天氣山水」，會依目前天氣自動切換水彩插畫並以毛玻璃延伸至全站背景。</span>
           </div>
 
           <div class="divider" style="margin: 12px 0;"></div>
@@ -953,7 +956,7 @@
     </div>
   </div>
 
-  <script src="./holidays-tw.js?v=20270101d"></script>
-  <script src="./app.js?v=20270101d"></script>
+  <script src="./holidays-tw.js?v=20270101e"></script>
+  <script src="./app.js?v=20270101e"></script>
 </body>
 </html>
