@@ -4808,6 +4808,56 @@
     }
   }
 
+  async function checkAndForceUpdate() {
+    const btn = $('btnCheckUpdate');
+    const curBadge = document.querySelector('.version-badge');
+    const curVer = curBadge ? curBadge.textContent.trim() : '';
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = '檢查中…';
+    }
+    let remoteVer = '';
+    try {
+      const res = await fetchWithTimeout(`./index.html?ts=${Date.now()}`, 10000);
+      if (res && res.ok) {
+        const html = await res.text();
+        const m = html.match(/class="version-badge">([^<]+)</);
+        if (m && m[1]) remoteVer = m[1].trim();
+      }
+    } catch {}
+
+    try {
+      if (navigator.serviceWorker && typeof navigator.serviceWorker.getRegistrations === 'function') {
+        const regs = await navigator.serviceWorker.getRegistrations();
+        await Promise.all(regs.map((r) => r.unregister().catch(() => {})));
+      }
+    } catch {}
+    try {
+      if (window.caches && typeof window.caches.keys === 'function') {
+        const keys = await window.caches.keys();
+        await Promise.all(keys.map((k) => window.caches.delete(k).catch(() => {})));
+      }
+    } catch {}
+
+    if (remoteVer && remoteVer !== curVer) {
+      showResizeToast(`發現新版 ${remoteVer}，正在更新…`, 2000);
+    } else if (remoteVer) {
+      showResizeToast(`目前已是最新 ${remoteVer}，正在強制重載…`, 1800);
+    } else {
+      showResizeToast('正在清除快取並重新載入…', 1800);
+    }
+
+    setTimeout(() => {
+      try {
+        const url = new URL(window.location.href);
+        url.searchParams.set('_v', String(Date.now()));
+        window.location.replace(url.toString());
+      } catch {
+        window.location.reload();
+      }
+    }, 350);
+  }
+
   function closeSettingsModal() {
     $('settingsModal').classList.add('hidden');
     if (document.body && document.body.classList) document.body.classList.remove('is-tuning-glass');
@@ -5872,6 +5922,9 @@
     $('btnCloseSettings').addEventListener('click', closeSettingsModal);
     $('btnCancelSettings').addEventListener('click', closeSettingsModal);
     $('btnSaveSettings').addEventListener('click', saveSettingsAndApply);
+    if ($('btnCheckUpdate')) {
+      $('btnCheckUpdate').addEventListener('click', checkAndForceUpdate);
+    }
     $('btnResetLayout').addEventListener('click', () => {
       config.layout = { ...DEFAULT_LAYOUT };
       applyLayout();

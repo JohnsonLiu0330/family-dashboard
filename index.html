@@ -12,8 +12,8 @@
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/svg+xml" href="./icon.svg" />
   <link rel="apple-touch-icon" href="./icon.svg" />
-  <link rel="stylesheet" href="./styles.css?v=20270101c" />
-  <link rel="stylesheet" href="./hiyori.css?v=20270101c" />
+  <link rel="stylesheet" href="./styles.css?v=20270101d" />
+  <link rel="stylesheet" href="./hiyori.css?v=20270101d" />
 </head>
 <body>
   <div id="app" class="dashboard hiyori-mode">
@@ -686,7 +686,7 @@
   <div id="settingsModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
     <div class="modal-box settings-modal-box">
       <header class="modal-header">
-        <h3>看板設定 <span class="version-badge">v2.22</span></h3>
+        <h3>看板設定 <span class="version-badge">v2.23</span></h3>
         <button id="btnCloseSettings" class="modal-close" type="button">✕</button>
       </header>
 
@@ -945,6 +945,7 @@
       </div>
 
       <footer class="modal-footer settings-footer">
+        <button id="btnCheckUpdate" class="chip-btn" type="button" title="略過快取檢查並更新至最新版看板（保留所有本機設定）">↻ 檢查更新</button>
         <button id="btnResetLayout" class="chip-btn" type="button" title="恢復左右與上下區塊預設比例">↺ 重置版面比例</button>
         <button id="btnCancelSettings" class="chip-btn" type="button">取消</button>
         <button id="btnSaveSettings" class="chip-btn accent" type="button">儲存設定並更新</button>
@@ -952,7 +953,7 @@
     </div>
   </div>
 
-  <script src="./holidays-tw.js?v=20270101c"></script>
-  <script src="./app.js?v=20270101c"></script>
+  <script src="./holidays-tw.js?v=20270101d"></script>
+  <script src="./app.js?v=20270101d"></script>
 </body>
 </html>
