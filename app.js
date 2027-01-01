@@ -61,6 +61,7 @@
     loc2: { name: '桃園龜山', lat: 25.0422, lon: 121.3755 },
     photoAlbumsText: '',        // Google 相簿共享連結（一行一個）
     stockWatchlistText: DEFAULT_STOCK_WATCHLIST_TEXT,
+    lastMediaMode: 'photos',    // 'stocks' | 'photos' | 'youtube'（重整後維持上次瀏覽分頁）
     photoInterval: 20,          // seconds
     photoOrder: 'shuffle',      // 'shuffle' | 'sequential'
     favoritePhotos: [],         // 本機精選收藏（最多 300 筆）
@@ -384,6 +385,9 @@
       }
       const validWatches = normalizeBusWatches(parsed.busWatches);
       const stockWatchlistText = String(parsed.stockWatchlistText || DEFAULT_STOCK_WATCHLIST_TEXT).trim() || DEFAULT_STOCK_WATCHLIST_TEXT;
+      const lastMediaMode = (parsed.lastMediaMode === 'stocks' || parsed.lastMediaMode === 'photos' || parsed.lastMediaMode === 'youtube')
+        ? parsed.lastMediaMode
+        : DEFAULT_CONFIG.lastMediaMode;
       const busMode = validWatches.length > 0 && parsed.busMode === 'watch' ? 'watch' : 'nearby';
       const themeMode = normalizeThemeMode(parsed.themeMode);
       const solidPowerSave = !!parsed.solidPowerSave;
@@ -404,6 +408,7 @@
         ...parsed,
         photoAlbumsText: migratedAlbums,
         stockWatchlistText,
+        lastMediaMode,
         favoritePhotos: validFavorites,
         layoutVersion: 4,
         themeMode,
@@ -1838,9 +1843,13 @@
     strip.innerHTML = html;
   }
 
-  function setMediaMode(mode) {
+  function setMediaMode(mode, persist = false) {
     state.mediaMode = mode;
     state.mediaRotateElapsed = 0;
+    if (persist && (mode === 'stocks' || mode === 'photos' || mode === 'youtube')) {
+      config.lastMediaMode = mode;
+      saveConfig();
+    }
     const isStocks = mode === 'stocks';
     const isYt = mode === 'youtube';
     const isPhotos = mode === 'photos';
@@ -5743,15 +5752,16 @@
   // ==================== EVENT LISTENERS & INIT ====================
   function bindEvents() {
     // Mode switch (Stocks / YouTube / Photos)
-    if ($('tabStocks')) $('tabStocks').addEventListener('click', () => setMediaMode('stocks'));
-    $('tabYoutube').addEventListener('click', () => setMediaMode('youtube'));
-    $('tabPhotos').addEventListener('click', () => setMediaMode('photos'));
+    if ($('tabStocks')) $('tabStocks').addEventListener('click', () => setMediaMode('stocks', true));
+    $('tabYoutube').addEventListener('click', () => setMediaMode('youtube', true));
+    $('tabPhotos').addEventListener('click', () => setMediaMode('photos', true));
     if ($('btnMediaRotate')) {
       $('btnMediaRotate').addEventListener('click', () => {
         state.mediaRotateEnabled = !state.mediaRotateEnabled;
         state.mediaRotateElapsed = 0;
         $('btnMediaRotate').classList.toggle('active', state.mediaRotateEnabled);
-        $('btnMediaRotate').textContent = state.mediaRotateEnabled ? '↻ 輪播中' : '↻ 輪播';
+        $('btnMediaRotate').textContent = state.mediaRotateEnabled ? '⇄ 切頁：開' : '⇄ 切頁：關';
+        showResizeToast(state.mediaRotateEnabled ? '已開啟「市場行情 ⇄ 家庭相簿」自動切頁' : '已關閉自動切頁，停留在目前分頁', 1600);
       });
     }
     if ($('btnToggleCalView')) {
@@ -6622,7 +6632,7 @@
     syncClockWeatherBanner();
     applyClockAppearance();
     checkNightStandbySchedule();
-    setMediaMode(state.mediaMode);
+    setMediaMode(config.lastMediaMode || 'photos', false);
     refreshAllData();
     requestWakeLock();
 
@@ -6672,14 +6682,15 @@
       }
     }, BUS_REFRESH_INTERVAL_MS));
 
-    // 25-second optional media carousel (rotates Stocks <-> Photos; pauses automatically during YouTube playback)
+    // 25-second optional tab switcher (only switches Stocks <-> Photos when explicitly enabled; never interrupts playing video)
     activeIntervals.push(setInterval(() => {
       if (!state.mediaRotateEnabled || state.nightActive || document.hidden) return;
       if (state.mediaMode === 'youtube' || state.photoFullscreen || state.photoPaused) return;
+      if (state.mediaMode === 'photos' && state.photoActiveVideo && !state.photoActiveVideo.paused) return;
       state.mediaRotateElapsed += 5000;
       if (state.mediaRotateElapsed >= 25000) {
         state.mediaRotateElapsed = 0;
-        setMediaMode(state.mediaMode === 'stocks' ? 'photos' : 'stocks');
+        setMediaMode(state.mediaMode === 'stocks' ? 'photos' : 'stocks', false);
       }
     }, 5000));
 
