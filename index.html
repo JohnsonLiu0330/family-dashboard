@@ -12,8 +12,8 @@
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/svg+xml" href="./icon.svg" />
   <link rel="apple-touch-icon" href="./icon.svg" />
-  <link rel="stylesheet" href="./styles.css?v=20270101e" />
-  <link rel="stylesheet" href="./hiyori.css?v=20270101e" />
+  <link rel="stylesheet" href="./styles.css?v=20270101f" />
+  <link rel="stylesheet" href="./hiyori.css?v=20270101f" />
 </head>
 <body>
   <div id="app" class="dashboard hiyori-mode">
@@ -206,12 +206,13 @@
             <button id="btnMediaRotate" class="chip-btn" type="button" title="自動輪播市場行情與家庭相簿（YouTube 播放時自動暫停）">↻ 輪播：關</button>
             <!-- YouTube mode actions -->
             <div id="ytHeaderActions" class="action-group hidden">
+              <button id="btnYtPlayPause" class="chip-btn" type="button" title="暫停或繼續播放 YouTube">⏸ 暫停</button>
               <button id="btnYtLogin" class="chip-btn" type="button" title="登入 YouTube Premium 帳號">👤 登入 YT</button>
               <button id="btnCustomUrl" class="chip-btn" type="button" title="貼上任意 YouTube 連結">＋ 貼網址</button>
               <button id="btnTheater" class="chip-btn" type="button" title="劇院放大模式">⤢ 放大</button>
             </div>
             <!-- Photo mode hint (controls integrated inside stage overlay, hidden by default) -->
-            <span id="photoHeaderHint" class="photo-header-hint hidden">輕觸畫面顯示控制列</span>
+            <span id="photoHeaderHint" class="photo-header-hint hidden">輕觸畫面暫停／繼續播放</span>
           </div>
         </header>
 
@@ -687,7 +688,7 @@
   <div id="settingsModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
     <div class="modal-box settings-modal-box">
       <header class="modal-header">
-        <h3>看板設定 <span class="version-badge">v2.24</span></h3>
+        <h3>看板設定 <span class="version-badge">v2.25</span></h3>
         <button id="btnCloseSettings" class="modal-close" type="button">✕</button>
       </header>
 
@@ -956,7 +957,7 @@
     </div>
   </div>
 
-  <script src="./holidays-tw.js?v=20270101e"></script>
-  <script src="./app.js?v=20270101e"></script>
+  <script src="./holidays-tw.js?v=20270101f"></script>
+  <script src="./app.js?v=20270101f"></script>
 </body>
 </html>

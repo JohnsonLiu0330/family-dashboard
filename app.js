@@ -98,6 +98,7 @@
     currentChannelIdx: 0,
     customChannel: null,
     ytMuted: true,
+    ytPaused: false,
     ytPausedBySystem: false,
 
     // Weather
@@ -1484,6 +1485,11 @@
 
     const src = buildYtEmbedUrl(ch);
     state.ytMuted = true;
+    state.ytPaused = false;
+    if ($('btnYtPlayPause')) {
+      $('btnYtPlayPause').classList.remove('active');
+      $('btnYtPlayPause').textContent = '⏸ 暫停';
+    }
     $('ytTheaterTitle').textContent = `YouTube · ${ch.name}`;
 
     mount.innerHTML = `
@@ -5678,6 +5684,15 @@
     // YouTube controls
     $('btnUnmute').addEventListener('click', unmuteYoutube);
     $('btnTheaterUnmute').addEventListener('click', unmuteYoutube);
+    if ($('btnYtPlayPause')) {
+      $('btnYtPlayPause').addEventListener('click', () => {
+        state.ytPaused = !state.ytPaused;
+        sendYtCommand(state.ytPaused ? 'pauseVideo' : 'playVideo');
+        $('btnYtPlayPause').classList.toggle('active', state.ytPaused);
+        $('btnYtPlayPause').textContent = state.ytPaused ? '▶ 繼續' : '⏸ 暫停';
+        showResizeToast(state.ytPaused ? '⏸ 已暫停 YouTube 播放' : '▶ 繼續播放 YouTube', 1200);
+      });
+    }
     $('btnTheater').addEventListener('click', () => {
       state.theaterMode = true;
       closeYtSearchOverlay();
@@ -5789,8 +5804,11 @@
     $('photoStage').addEventListener('click', (e) => {
       if (e.target.closest('button, a, .photo-empty, .photo-overlay-bar, .photo-overlay-top')) return;
       if (!getActivePhotoList().length) return;
-      // 點畫面＝顯示／隱藏控制列（暫停鍵在控制列內）
-      setPhotoControlsVisible(!$('photoStage').classList.contains('controls-visible'));
+      // 點畫面直接切換暫停／繼續播放，並顯示控制列方便操作
+      const nextPaused = !state.photoPaused;
+      setPhotoPaused(nextPaused);
+      setPhotoControlsVisible(true);
+      showResizeToast(nextPaused ? '⏸ 已暫停相簿輪播' : '▶ 繼續相簿輪播', 1200);
     });
     $('photoOverlay').addEventListener('click', (e) => {
       if (e.target.closest('button, a')) setPhotoControlsVisible(true);
