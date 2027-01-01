@@ -1542,6 +1542,10 @@
   }
 
   // ==================== HIYORI: WEATHER-MATCHED / STYLE HERO BANNER ====================
+  function isVideoBgUrl(url) {
+    return /\.(mp4|webm|m4v)(\?|#|$)/i.test(String(url || '').trim());
+  }
+
   function syncClockWeatherBanner(overridePreset, overrideCustomUrl) {
     const card = $('clockCard');
     const root = document.documentElement;
@@ -1551,14 +1555,22 @@
     const hr = new Date().getHours();
     const isDarkTheme = !isLightThemeActive();
     const isNightWeather = isDarkTheme || hr >= 19 || hr < 6;
+    const videoEl = $('hyBannerVideo');
 
     let cssBgValue = 'url("./assets/weather/cloudy.jpg")';
     let useDarkBannerText = isNightWeather;
+    let videoUrl = '';
 
     if (preset === 'custom' && customUrl) {
-      const escaped = customUrl.replace(/"/g, '%22');
-      cssBgValue = `url("${escaped}")`;
-      useDarkBannerText = isDarkTheme;
+      if (isVideoBgUrl(customUrl)) {
+        videoUrl = customUrl;
+        cssBgValue = 'url("./assets/weather/cloudy.jpg")';
+        useDarkBannerText = isDarkTheme;
+      } else {
+        const escaped = customUrl.replace(/"/g, '%22');
+        cssBgValue = `url("${escaped}")`;
+        useDarkBannerText = isDarkTheme;
+      }
     } else if (preset !== 'weather' && GLASS_BG_PRESETS[preset]) {
       const def = GLASS_BG_PRESETS[preset];
       cssBgValue = def.img ? `url("${def.img}")` : def.bg();
@@ -1582,6 +1594,27 @@
     if (typeof root.style.setProperty === 'function') {
       root.style.setProperty('--hy-banner-img', cssBgValue);
       root.style.setProperty('--glass-bg-image', cssBgValue);
+    }
+
+    if (videoEl) {
+      if (videoUrl && !state.nightActive && !config.solidPowerSave) {
+        if (videoEl.getAttribute && videoEl.getAttribute('src') !== videoUrl) {
+          videoEl.src = videoUrl;
+        }
+        videoEl.classList.remove('hidden');
+        try {
+          const p = videoEl.play && videoEl.play();
+          if (p && typeof p.catch === 'function') p.catch(() => {});
+        } catch {}
+      } else {
+        try {
+          if (videoEl.pause) videoEl.pause();
+          if (videoEl.removeAttribute && videoEl.getAttribute && videoEl.getAttribute('src')) {
+            videoEl.removeAttribute('src');
+          }
+        } catch {}
+        videoEl.classList.add('hidden');
+      }
     }
   }
 
@@ -4267,6 +4300,7 @@
       else if (typeof root.setAttribute === 'function') root.setAttribute('data-night', '1');
     }
     syncThemeColorMeta();
+    syncClockWeatherBanner();
     unmountYoutubeIframe();
     stopAllAlbumVideos();
     releasePhotoPreload();
@@ -4285,6 +4319,7 @@
       else if (typeof root.removeAttribute === 'function') root.removeAttribute('data-night');
     }
     syncThemeColorMeta();
+    syncClockWeatherBanner();
     $('nightOverlay').classList.add('hidden');
     if (state.mediaMode === 'youtube' && !state.photoFullscreen) {
       mountYoutubeIframe();
@@ -5659,7 +5694,7 @@
         state.mediaRotateEnabled = !state.mediaRotateEnabled;
         state.mediaRotateElapsed = 0;
         $('btnMediaRotate').classList.toggle('active', state.mediaRotateEnabled);
-        $('btnMediaRotate').textContent = state.mediaRotateEnabled ? '↻ 輪播：開' : '↻ 輪播：關';
+        $('btnMediaRotate').textContent = state.mediaRotateEnabled ? '↻ 輪播中' : '↻ 輪播';
       });
     }
     if ($('btnToggleCalView')) {

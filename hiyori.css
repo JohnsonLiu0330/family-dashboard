@@ -1237,3 +1237,132 @@ body::before {
   overflow-y: auto;
 }
 
+/* ==================== v2.26: 修正 YouTube 頁籤輪播按鈕對齊 + macOS Aerial 動態螢幕保護效果 ==================== */
+.dashboard.hiyori-mode #mediaCard .media-header {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  flex-wrap: nowrap !important;
+  gap: 6px !important;
+  min-width: 0;
+}
+
+.dashboard.hiyori-mode #mediaCard .media-actions {
+  display: flex !important;
+  flex-direction: row !important;
+  align-items: center !important;
+  justify-content: flex-end !important;
+  flex-wrap: nowrap !important;
+  gap: 5px !important;
+  min-width: 0;
+  flex-shrink: 1;
+}
+
+.dashboard.hiyori-mode #mediaCard .action-group {
+  display: flex !important;
+  flex-direction: row !important;
+  align-items: center !important;
+  flex-wrap: nowrap !important;
+  gap: 4px !important;
+}
+
+.dashboard.hiyori-mode #mediaCard .media-actions .chip-btn {
+  height: 28px !important;
+  padding: 0 8px !important;
+  font-size: 11.5px !important;
+  white-space: nowrap !important;
+  flex-shrink: 0 !important;
+}
+
+.dashboard.hiyori-mode #mediaCard .mode-btn {
+  height: 27px !important;
+  padding: 0 10px !important;
+  font-size: 12px !important;
+}
+
+.dashboard.hiyori-mode #mediaCard .photo-header-hint {
+  white-space: nowrap !important;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* macOS Aerial 級多段平滑運鏡＋視差薄霧層（純 GPU transform/opacity） */
+@keyframes hyAerialCinema {
+  0% {
+    transform: scale(1.06) translate3d(-1.8%, -0.8%, 0);
+  }
+  33% {
+    transform: scale(1.13) translate3d(0.6%, -1.4%, 0);
+  }
+  66% {
+    transform: scale(1.15) translate3d(2.0%, 0.7%, 0);
+  }
+  100% {
+    transform: scale(1.07) translate3d(-1.2%, 1.0%, 0);
+  }
+}
+
+@keyframes hyMistParallax {
+  0% {
+    transform: translate3d(-8%, 0, 0);
+    opacity: 0.22;
+  }
+  50% {
+    transform: translate3d(6%, -2%, 0);
+    opacity: 0.42;
+  }
+  100% {
+    transform: translate3d(-8%, 0, 0);
+    opacity: 0.22;
+  }
+}
+
+.dashboard.hiyori-mode #clockCard .hy-banner-bg {
+  animation: hyAerialCinema 46s cubic-bezier(0.37, 0, 0.63, 1) infinite !important;
+}
+
+.dashboard.hiyori-mode #clockCard .hy-banner-mist {
+  position: absolute;
+  inset: -12%;
+  z-index: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse 46% 36% at 62% 48%, rgba(255, 255, 255, 0.36) 0%, transparent 72%),
+    radial-gradient(ellipse 42% 32% at 32% 62%, rgba(255, 250, 240, 0.28) 0%, transparent 70%);
+  animation: hyMistParallax 34s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+:root[data-theme="dark"] .dashboard.hiyori-mode #clockCard .hy-banner-mist,
+.dashboard.hiyori-mode #clockCard.is-night-banner .hy-banner-mist {
+  background:
+    radial-gradient(ellipse 48% 36% at 62% 48%, rgba(148, 179, 219, 0.16) 0%, transparent 72%),
+    radial-gradient(ellipse 40% 30% at 35% 60%, rgba(242, 193, 107, 0.10) 0%, transparent 70%);
+}
+
+/* 可選 MP4 / WebM 動態影片螢幕保護背景 */
+.dashboard.hiyori-mode #clockCard .hy-banner-video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  z-index: 0;
+  pointer-events: none;
+  background: transparent;
+}
+
+:root[data-surface="solid"] .dashboard.hiyori-mode #clockCard .hy-banner-mist,
+:root[data-night="1"] .dashboard.hiyori-mode #clockCard .hy-banner-mist,
+:root[data-night="1"] .dashboard.hiyori-mode #clockCard .hy-banner-video {
+  display: none !important;
+  animation: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dashboard.hiyori-mode #clockCard .hy-banner-bg,
+  .dashboard.hiyori-mode #clockCard .hy-banner-mist {
+    animation: none !important;
+  }
+}
+
