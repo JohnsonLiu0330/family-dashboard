@@ -1598,15 +1598,23 @@
 
     if (videoEl) {
       if (videoUrl && !state.nightActive && !config.solidPowerSave) {
+        videoEl.onerror = () => {
+          // 影片若遭 429 限流、斷線或解碼失敗，自動安靜退回靜態視差底圖
+          try { videoEl.pause(); videoEl.removeAttribute('src'); } catch {}
+          videoEl.classList.add('hidden');
+        };
         if (videoEl.getAttribute && videoEl.getAttribute('src') !== videoUrl) {
           videoEl.src = videoUrl;
         }
         videoEl.classList.remove('hidden');
         try {
           const p = videoEl.play && videoEl.play();
-          if (p && typeof p.catch === 'function') p.catch(() => {});
+          if (p && typeof p.catch === 'function') p.catch(() => {
+            videoEl.classList.add('hidden');
+          });
         } catch {}
       } else {
+        videoEl.onerror = null;
         try {
           if (videoEl.pause) videoEl.pause();
           if (videoEl.removeAttribute && videoEl.getAttribute && videoEl.getAttribute('src')) {
@@ -4874,6 +4882,12 @@
         btn.classList.toggle('active', btn.dataset.bgPreset === pendingGlassBgPreset);
       });
     }
+    const videoPresetsEl = $('glassVideoPresets');
+    if (videoPresetsEl && typeof videoPresetsEl.querySelectorAll === 'function') {
+      videoPresetsEl.querySelectorAll('[data-bg-video]').forEach((btn) => {
+        btn.classList.toggle('active', pendingGlassBgPreset === 'custom' && pendingGlassBgCustomUrl === btn.dataset.bgVideo);
+      });
+    }
     const statusEl = $('glassBgStatus');
     if (statusEl) {
       if (statusMsg) {
@@ -6184,6 +6198,19 @@
         pendingGlassBgPreset = normalizeGlassBgPreset(btn.dataset.bgPreset);
         applyGlassBackground(pendingGlassBgPreset, pendingGlassBgCustomUrl);
         syncGlassBgSettingsUI();
+      });
+    }
+    if ($('glassVideoPresets')) {
+      $('glassVideoPresets').addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-bg-video]');
+        if (!btn) return;
+        const url = btn.dataset.bgVideo || '';
+        const label = btn.dataset.bgLabel || '動態影片';
+        pendingGlassBgCustomUrl = url;
+        pendingGlassBgPreset = 'custom';
+        if ($('inputGlassBgUrl')) $('inputGlassBgUrl').value = url;
+        applyGlassBackground(pendingGlassBgPreset, pendingGlassBgCustomUrl);
+        syncGlassBgSettingsUI(`已選用「${label}（WebM 動態背景）」，按右下角「儲存設定並更新」即保存。`);
       });
     }
     if ($('btnApplyGlassBgUrl')) {
