@@ -97,8 +97,8 @@ body::before {
 .dashboard.hiyori-mode .card {
   background: var(--hy-card) !important;
   background-image: none !important;
-  -webkit-backdrop-filter: blur(18px) saturate(140%) !important;
-  backdrop-filter: blur(18px) saturate(140%) !important;
+  -webkit-backdrop-filter: blur(12px) saturate(135%) !important;
+  backdrop-filter: blur(12px) saturate(135%) !important;
   border: 1px solid var(--hy-border) !important;
   border-top-color: var(--hy-border-hi) !important;
   border-radius: 18px !important;
@@ -869,26 +869,26 @@ body::before {
   backdrop-filter: none !important;
 }
 
-/* ==================== v2.24: 全站跟隨時鐘背景毛玻璃 + 微動畫 + 高對比設定視窗 + 夜間大字 ==================== */
-/* 1. 全站背景跟隨時鐘橫幅圖，柔和霧化折射至每張毛玻璃卡片 */
+/* ==================== v2.24: 全站跟隨時鐘背景色調 + 微動畫 + 高對比設定視窗 + 夜間大字 ==================== */
+/* 1. A10X 效能優化：移除全螢幕 filter:blur(26px) 離屏模糊，改用輕量靜態霧化漸層底色 */
 body::before {
   position: fixed !important;
-  inset: -24px !important;
+  inset: 0 !important;
   opacity: 1 !important;
   background-image:
-    linear-gradient(180deg, rgba(242, 244, 247, 0.56) 0%, rgba(235, 240, 245, 0.68) 100%),
+    linear-gradient(180deg, rgba(242, 244, 247, 0.72) 0%, rgba(232, 238, 244, 0.86) 100%),
     var(--hy-banner-img) !important;
   background-size: cover, cover !important;
   background-position: center, center !important;
   background-repeat: no-repeat, no-repeat !important;
-  filter: blur(26px) saturate(1.18);
-  -webkit-filter: blur(26px) saturate(1.18);
-  transform: scale(1.06);
+  filter: none !important;
+  -webkit-filter: none !important;
+  transform: none !important;
 }
 
 :root[data-theme="dark"] body::before {
   background-image:
-    linear-gradient(180deg, rgba(14, 18, 25, 0.66) 0%, rgba(11, 15, 21, 0.78) 100%),
+    linear-gradient(180deg, rgba(16, 20, 27, 0.82) 0%, rgba(12, 16, 22, 0.90) 100%),
     var(--hy-banner-img) !important;
 }
 
@@ -942,8 +942,8 @@ body::before {
 /* 卡片毛玻璃透明度連動強度滑桿 */
 .dashboard.hiyori-mode .card:not(#clockCard) {
   background: linear-gradient(180deg, rgba(255, 255, 255, calc(var(--glass-card-light-top-a, 0.62) + 0.14)) 0%, rgba(247, 249, 252, calc(var(--glass-card-light-bot-a, 0.56) + 0.12)) 100%) !important;
-  -webkit-backdrop-filter: blur(var(--glass-blur, 20px)) saturate(var(--glass-sat, 145%)) !important;
-  backdrop-filter: blur(var(--glass-blur, 20px)) saturate(var(--glass-sat, 145%)) !important;
+  -webkit-backdrop-filter: blur(var(--glass-blur, 12px)) saturate(var(--glass-sat, 140%)) !important;
+  backdrop-filter: blur(var(--glass-blur, 12px)) saturate(var(--glass-sat, 140%)) !important;
 }
 
 :root[data-theme="dark"] .dashboard.hiyori-mode .card:not(#clockCard) {
@@ -967,15 +967,23 @@ body::before {
   }
 }
 
-/* 3. 設定與所有彈窗：高對比、清晰排版（修正淺色模式變黑問題） */
+/* 3. 設定與所有彈窗：高對比、清晰排版 + A10X 零堆疊模糊 */
+.modal-backdrop {
+  background: rgba(4, 7, 11, 0.62) !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
 :root[data-theme="light"] .modal-backdrop {
-  background: rgba(15, 23, 42, 0.34) !important;
+  background: rgba(15, 23, 42, 0.42) !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
 }
 
 :root[data-theme="light"] .modal-box {
-  background: rgba(249, 250, 252, 0.96) !important;
-  -webkit-backdrop-filter: blur(22px) saturate(140%) !important;
-  backdrop-filter: blur(22px) saturate(140%) !important;
+  background: rgba(249, 250, 252, 0.98) !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
   border: 1px solid rgba(30, 41, 59, 0.14) !important;
   color: #1c2430 !important;
   box-shadow: 0 20px 52px rgba(15, 23, 42, 0.22) !important;
@@ -1087,7 +1095,9 @@ body::before {
 }
 
 :root[data-theme="dark"] .modal-box {
-  background: rgba(24, 30, 39, 0.96) !important;
+  background: rgba(24, 30, 39, 0.98) !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
   color: #f1f5f9 !important;
   border-color: rgba(255, 255, 255, 0.16) !important;
 }
@@ -1330,7 +1340,6 @@ body::before {
     radial-gradient(ellipse 46% 36% at 62% 48%, rgba(255, 255, 255, 0.36) 0%, transparent 72%),
     radial-gradient(ellipse 42% 32% at 32% 62%, rgba(255, 250, 240, 0.28) 0%, transparent 70%);
   animation: hyMistParallax 34s ease-in-out infinite;
-  will-change: transform, opacity;
 }
 
 :root[data-theme="dark"] .dashboard.hiyori-mode #clockCard .hy-banner-mist,
@@ -1376,6 +1385,17 @@ body::before {
 :root[data-night="1"] .dashboard.hiyori-mode #clockCard .hy-banner-video {
   display: none !important;
   animation: none !important;
+}
+
+/* A10X 彈窗開啟時：暫停背景動畫與卡片離屏模糊，避免 GPU 卡死 */
+body.has-modal-open .dashboard.hiyori-mode #clockCard .hy-banner-bg,
+body.has-modal-open .dashboard.hiyori-mode #clockCard .hy-banner-mist {
+  animation-play-state: paused !important;
+}
+
+body.has-modal-open .dashboard.hiyori-mode .card:not(#clockCard) {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
 }
 
 @media (prefers-reduced-motion: reduce) {

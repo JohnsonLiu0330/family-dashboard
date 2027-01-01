@@ -56,9 +56,9 @@
   --right-top-pct: 70;
   --splitter-size: 12px;
 
-  /* 毛玻璃／液態玻璃強度動態變數（預設 75%，可於設定頁即時調整） */
-  --glass-blur: 24px;
-  --glass-sat: 168%;
+  /* 毛玻璃／液態玻璃強度動態變數（預設 75%，A10X 友善上限 16px） */
+  --glass-blur: 12px;
+  --glass-sat: 140%;
   --glass-glow: 0.86;
   --glass-sheen-a: 0.14;
   --glass-card-top-a: 0.41;

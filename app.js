@@ -557,8 +557,9 @@
     const t = pct / 100;
     const rootStyle = document.documentElement && document.documentElement.style;
     if (rootStyle && typeof rootStyle.setProperty === 'function') {
-      rootStyle.setProperty('--glass-blur', `${Math.round(t * 32)}px`);
-      rootStyle.setProperty('--glass-sat', `${Math.round(100 + t * 90)}%`);
+      // A10X 效能優化：blur 上限控制在 16px，避免 Safari 離屏模糊飽和造成卡頓
+      rootStyle.setProperty('--glass-blur', `${Math.round(t * 16)}px`);
+      rootStyle.setProperty('--glass-sat', `${Math.round(100 + t * 55)}%`);
       rootStyle.setProperty('--glass-glow', String(Math.min(1, Number((t * 1.15).toFixed(2)))));
       rootStyle.setProperty('--glass-sheen-a', String(Number((0.02 + t * 0.16).toFixed(2))));
       rootStyle.setProperty('--glass-card-top-a', String(Number((0.92 - t * 0.68).toFixed(2))));
@@ -4792,6 +4793,11 @@
     syncGlassIntensitySettingsUI();
     syncGlassBgSettingsUI();
     pendingClockMode = config.clockMode;
+    if (document.body && document.body.classList) document.body.classList.add('has-modal-open');
+    const bgVideoEl = $('hyBannerVideo');
+    if (bgVideoEl && !bgVideoEl.paused && typeof bgVideoEl.pause === 'function') {
+      try { bgVideoEl.pause(); } catch {}
+    }
     pendingDigitalFace = config.digitalFace;
     pendingAnalogFace = config.analogFace;
     pendingClockScale = normalizeClockScale(config.clockScale);
@@ -5008,7 +5014,10 @@
 
   function closeSettingsModal() {
     $('settingsModal').classList.add('hidden');
-    if (document.body && document.body.classList) document.body.classList.remove('is-tuning-glass');
+    if (document.body && document.body.classList) {
+      document.body.classList.remove('is-tuning-glass');
+      document.body.classList.remove('has-modal-open');
+    }
     // 取消設定時還原實際已儲存的字體大小、外觀主題、純色省電、毛玻璃強度與背景圖片預覽
     applyClockScaleVar(config.clockScale);
     syncClockScaleButtons(config.clockScale);
@@ -6263,7 +6272,7 @@
         pendingGlassBgPreset = 'custom';
         if ($('inputGlassBgUrl')) $('inputGlassBgUrl').value = url;
         applyGlassBackground(pendingGlassBgPreset, pendingGlassBgCustomUrl);
-        syncGlassBgSettingsUI(`已選用「${label}（WebM 動態背景）」，按右下角「儲存設定並更新」即保存。`);
+        syncGlassBgSettingsUI(`已選用「${label}（動態影片背景）」，按右下角「儲存設定並更新」即保存。`);
       });
     }
     if ($('btnApplyGlassBgUrl')) {
