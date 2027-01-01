@@ -12,8 +12,8 @@
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/svg+xml" href="./icon.svg" />
   <link rel="apple-touch-icon" href="./icon.svg" />
-  <link rel="stylesheet" href="./styles.css?v=20270101i" />
-  <link rel="stylesheet" href="./hiyori.css?v=20270101i" />
+  <link rel="stylesheet" href="./styles.css?v=20270101j" />
+  <link rel="stylesheet" href="./hiyori.css?v=20270101j" />
 </head>
 <body>
   <div id="app" class="dashboard hiyori-mode">
@@ -690,7 +690,7 @@
   <div id="settingsModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
     <div class="modal-box settings-modal-box">
       <header class="modal-header">
-        <h3>看板設定 <span class="version-badge">v2.28</span></h3>
+        <h3>看板設定 <span class="version-badge">v2.29</span></h3>
         <button id="btnCloseSettings" class="modal-close" type="button">✕</button>
       </header>
 
@@ -866,14 +866,14 @@
               <button class="mini-pill" type="button" data-bg-preset="sakura">淡粉朝霞</button>
               <button class="mini-pill" type="button" data-bg-preset="glacier">冰川青嵐</button>
             </div>
-            <div class="field-label" style="margin-top: 6px;">動態 WebM 影片背景（Wikimedia Commons CC / 公有領域）</div>
+            <div class="field-label" style="margin-top: 6px;">動態風景影片背景（H.264 MP4 · iPad Pro 硬體解碼流暢播放）</div>
             <div id="glassVideoPresets" class="glass-bg-presets">
-              <button class="mini-pill" type="button" data-bg-video="https://upload.wikimedia.org/wikipedia/commons/0/06/Fog_covering_mountain_time_lapse.webm" data-bg-label="霧海山嵐">霧海山嵐</button>
-              <button class="mini-pill" type="button" data-bg-video="https://upload.wikimedia.org/wikipedia/commons/b/b4/Grand_Canyon_National_Park_Light_and_Shadow_Show_%2813831652883%29.webm" data-bg-label="峽谷光影">峽谷光影</button>
-              <button class="mini-pill" type="button" data-bg-video="https://upload.wikimedia.org/wikipedia/commons/d/d8/Grand_Canyon_National_Park_Time-lapse_of_Inversion_Clouds_%28sunset%29_%2811197630903%29.webm" data-bg-label="夕照雲海">夕照雲海</button>
-              <button class="mini-pill" type="button" data-bg-video="https://upload.wikimedia.org/wikipedia/commons/2/20/Angeles_National_Forest_from_Mount_Wilson.webm" data-bg-label="森林山脈">森林山脈</button>
+              <button class="mini-pill" type="button" data-bg-video="https://archive.org/download/justin-hoot-kurdistan-timelapse-2023-04-21-slemani-clouds/Slemani%20Clouds%202023-04-21.mp4" data-bg-label="流雲縮時">流雲縮時 (2.9MB)</button>
+              <button class="mini-pill" type="button" data-bg-video="https://archive.org/download/prkcitut-Fall_Timelapse_of_Park_City_Mountain_Resort/Fall_Timelapse_of_Park_City_Mountain_Resort.mp4" data-bg-label="秋山縮時">秋山縮時 (1.9MB)</button>
+              <button class="mini-pill" type="button" data-bg-video="https://archive.org/download/Flickr-38815409285/Los_Coyotes_Indian_Reservation_Hot_Springs_Mountain_Sunset_Timelapse-38815409285.mp4" data-bg-label="山巒暮色">山巒暮色 (3.3MB)</button>
+              <button class="mini-pill" type="button" data-bg-video="https://archive.org/download/Flickr-27091299998/Mystic_Clouds_-_Split_Mountain_In_the_Anza-Borrego_Desert_Timelapse-27091299998.mp4" data-bg-label="神秘雲山">神秘雲山 (6.0MB)</button>
             </div>
-            <span class="s-hint" style="font-size: 11px;">提示：A10X 播放 WebM 為軟體解碼，若覺得略耗電或較溫熱，可隨時點「自動天氣山水」切回超省電視差背景；影片載入失敗會自動退回靜態底圖。</span>
+            <span class="s-hint" style="font-size: 11px;">來源：Internet Archive H.264 MP4（支援 byte-range 串流，iPad A10X 硬體解碼低耗電）；若網路斷線會自動退回靜態視差背景。</span>
             <div class="search-row" style="margin-top: 2px;">
               <input id="inputGlassBgUrl" class="text-input" type="url" placeholder="貼上自訂圖片或 MP4／WebM 動態影片網址（https://...）" />
               <button id="btnApplyGlassBgUrl" class="chip-btn accent" type="button">套用</button>
@@ -967,7 +967,7 @@
     </div>
   </div>
 
-  <script src="./holidays-tw.js?v=20270101i"></script>
-  <script src="./app.js?v=20270101i"></script>
+  <script src="./holidays-tw.js?v=20270101j"></script>
+  <script src="./app.js?v=20270101j"></script>
 </body>
 </html>

@@ -1607,6 +1607,16 @@
           videoEl.setAttribute('playsinline', '');
           videoEl.setAttribute('webkit-playsinline', '');
         }
+        videoEl.oncanplay = () => {
+          videoEl.classList.add('is-playing');
+          card.classList.add('has-banner-video');
+          if (videoEl.paused && videoEl.play) {
+            try {
+              const p2 = videoEl.play();
+              if (p2 && typeof p2.catch === 'function') p2.catch(() => {});
+            } catch {}
+          }
+        };
         videoEl.onplaying = () => {
           videoEl.classList.add('is-playing');
           card.classList.add('has-banner-video');
@@ -1644,6 +1654,7 @@
         } catch {}
       } else {
         videoEl.onerror = null;
+        videoEl.oncanplay = null;
         videoEl.onplaying = null;
         videoEl.classList.remove('is-playing');
         card.classList.remove('has-banner-video');
