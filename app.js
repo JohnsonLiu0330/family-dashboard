@@ -1598,23 +1598,55 @@
 
     if (videoEl) {
       if (videoUrl && !state.nightActive && !config.solidPowerSave) {
+        videoEl.muted = true;
+        videoEl.defaultMuted = true;
+        videoEl.playsInline = true;
+        videoEl.loop = true;
+        if (typeof videoEl.setAttribute === 'function') {
+          videoEl.setAttribute('muted', '');
+          videoEl.setAttribute('playsinline', '');
+          videoEl.setAttribute('webkit-playsinline', '');
+        }
+        videoEl.onplaying = () => {
+          videoEl.classList.add('is-playing');
+          card.classList.add('has-banner-video');
+          if (typeof syncGlassBgSettingsUI === 'function') {
+            syncGlassBgSettingsUI('✅ 動態影片背景播放中。');
+          }
+        };
         videoEl.onerror = () => {
-          // 影片若遭 429 限流、斷線或解碼失敗，自動安靜退回靜態視差底圖
+          console.warn('動態背景影片載入失敗：', videoUrl);
+          videoEl.classList.remove('is-playing');
+          card.classList.remove('has-banner-video');
           try { videoEl.pause(); videoEl.removeAttribute('src'); } catch {}
           videoEl.classList.add('hidden');
+          if (typeof syncGlassBgSettingsUI === 'function') {
+            syncGlassBgSettingsUI('⚠️ 影片載入失敗（可能受限流或 iPadOS 不支援該 WebM 編碼），已自動退回靜態視差背景。');
+          }
         };
-        if (videoEl.getAttribute && videoEl.getAttribute('src') !== videoUrl) {
+        const currentSrc = videoEl.getAttribute ? videoEl.getAttribute('src') : '';
+        if (currentSrc !== videoUrl) {
+          videoEl.classList.remove('is-playing');
           videoEl.src = videoUrl;
+          try { if (typeof videoEl.load === 'function') videoEl.load(); } catch {}
         }
         videoEl.classList.remove('hidden');
         try {
           const p = videoEl.play && videoEl.play();
-          if (p && typeof p.catch === 'function') p.catch(() => {
-            videoEl.classList.add('hidden');
+          if (p && typeof p.catch === 'function') p.catch((err) => {
+            console.warn('動態背景影片自動播放失敗：', err);
+            videoEl.classList.remove('is-playing');
+            card.classList.remove('has-banner-video');
+            if (typeof syncGlassBgSettingsUI === 'function') {
+              syncGlassBgSettingsUI('⚠️ 瀏覽器阻擋或無法解碼此影片，建議改用 H.264 MP4 網址或視差靜態風格。');
+            }
           });
         } catch {}
       } else {
         videoEl.onerror = null;
+        videoEl.onplaying = null;
+        videoEl.classList.remove('is-playing');
+        card.classList.remove('has-banner-video');
         try {
           if (videoEl.pause) videoEl.pause();
           if (videoEl.removeAttribute && videoEl.getAttribute && videoEl.getAttribute('src')) {
